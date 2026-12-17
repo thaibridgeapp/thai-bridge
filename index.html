@@ -77,6 +77,23 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
 }
+
+.camera-tools{flex:none;background:rgba(255,255,255,.72);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.9);border-radius:15px;padding:8px 10px;box-shadow:0 7px 18px rgba(85,111,161,.09)}
+.camera-tools summary{font-size:12px;font-weight:800;color:#526386;cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}
+.camera-tools summary::-webkit-details-marker{display:none}
+.camera-tools summary:after{content:"＋";font-size:15px}
+.camera-tools[open] summary:after{content:"−"}
+.camera-tool-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
+.camera-tool-button{padding:8px 11px;border-radius:11px;background:rgba(238,243,255,.92);color:#53658e;border:1px solid rgba(176,192,228,.55);font-size:11px;font-weight:750}
+.camera-tool-button.active{background:linear-gradient(135deg,#829bf3,#8a83e9);color:#fff;border-color:transparent}
+.camera-slider{display:grid;grid-template-columns:75px 1fr 30px;align-items:center;gap:7px;flex:1 1 145px;font-size:11px;color:#687796}
+.camera-slider input{margin:0;min-height:22px;padding:0;accent-color:#8294ed;box-shadow:none}
+.camera-slider output{text-align:right;font-variant-numeric:tabular-nums}
+#effectStatus{font-size:10px;color:#8792a8;flex-basis:100%;line-height:1.3}
+#localVideo{transform:scaleX(-1)}
+#remoteVideo{transform:none}
+@media(max-height:650px){.camera-tools{padding:6px 8px}.camera-tool-row{margin-top:6px;gap:6px}.camera-tool-button{padding:6px 9px}}
+
 </style>
 </head>
 <body>
@@ -118,6 +135,17 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
    <input id="callInvite" readonly aria-label="Invitation link">
    <button onclick="copyCallInvite()">Copy link</button>
   </div>
+
+  <details class="camera-tools">
+   <summary>Camera settings</summary>
+   <div class="camera-tool-row">
+    <button class="camera-tool-button active" id="mirrorButton" type="button" onclick="toggleMirror()">Mirror preview: On</button>
+    <button class="camera-tool-button" id="beautyButton" type="button" onclick="toggleBeauty()">Beauty mode: Off</button>
+    <label class="camera-slider"><span>Beauty</span><input id="beautyIntensity" type="range" min="0" max="100" value="35" oninput="setBeautyIntensity(this.value)"><output id="beautyValue">35%</output></label>
+    <label class="camera-slider"><span>Brightness</span><input id="beautyBrightness" type="range" min="-10" max="10" value="0" oninput="setBeautyBrightness(this.value)"><output id="brightnessValue">0</output></label>
+    <span id="effectStatus" role="status">Mirror affects only your preview. Beauty effects are sent when video processing is supported.</span>
+   </div>
+  </details>
   <div class="video-grid">
    <div class="video-tile">
     <video id="localVideo" autoplay muted playsinline></video>
@@ -157,6 +185,8 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 let peer=null, localStream=null, dataConnection=null, mediaCall=null, recognition=null;
 let active=false, ending=false, role="", roomId="", language="en";
 let micEnabled=true, cameraEnabled=true;
+let outgoingStream=null, processorCanvas=null, processorVideo=null, processorFrame=0, processorGL=null;
+let mirrorEnabled=true, beautyEnabled=false, beautyIntensity=35, beautyBrightness=0, processorReady=false, processorLastFrame=0;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -182,8 +212,8 @@ async function getMedia(){
  if(!navigator.mediaDevices?.getUserMedia){
   throw new Error("Camera and microphone are unavailable. Open this site in Safari or Chrome over HTTPS.");
  }
- localStream=await navigator.mediaDevices.getUserMedia({video:true,audio:true});
- localVideo.srcObject=localStream;
+ localStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480},frameRate:{ideal:20,max:24}},audio:true});
+ startVideoProcessor();
  micEnabled=true;cameraEnabled=true;updateMediaButtons();
 }
 
@@ -207,7 +237,7 @@ function setupPeer(){
    });
    call.on("close",()=>{if(!ending)finishCall(false,"The other person ended the call.");});
    call.on("error",()=>{if(!ending)finishCall(false,"The video connection ended.");});
-   call.answer(localStream);
+   call.answer(outgoingStream||localStream);
   });
   peer.on("disconnected",()=>{
    if(!ending)callMessage("Connection to the calling service was lost.");
@@ -294,7 +324,7 @@ async function joinRoom(){
   callMessage("Calling the room...");
   const conn=peer.connect(roomId);
   setupData(conn);
-  mediaCall=peer.call(roomId,localStream);
+  mediaCall=peer.call(roomId,outgoingStream||localStream);
   mediaCall.on("stream",stream=>{
    remoteVideo.srcObject=stream;
    setConnection("Connected");
@@ -350,6 +380,89 @@ function toggleCamera(){
  if(!track){callMessage("Camera is not available.");return;}
  cameraEnabled=!track.enabled;track.enabled=cameraEnabled;updateMediaButtons();
 }
+
+
+function startVideoProcessor(){
+ const track=localStream?.getVideoTracks()[0];
+ if(!track){outgoingStream=localStream;return;}
+ const settings=track.getSettings?track.getSettings():{};
+ const width=Math.min(720,settings.width||640);
+ const height=Math.max(1,Math.round(width/((settings.width&&settings.height)?settings.width/settings.height:4/3)));
+ processorCanvas=document.createElement("canvas");
+ processorCanvas.width=width;processorCanvas.height=height;
+ processorVideo=document.createElement("video");
+ processorVideo.muted=true;processorVideo.playsInline=true;processorVideo.autoplay=true;
+ processorVideo.srcObject=new MediaStream([track]);
+ processorVideo.style.cssText="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10px;top:-10px";
+ document.body.appendChild(processorVideo);
+ const gl=processorCanvas.getContext("webgl",{alpha:false,antialias:false,powerPreference:"low-power"});
+ if(!gl||!processorCanvas.captureStream){
+  processorVideo.remove();processorVideo=null;processorCanvas=null;outgoingStream=localStream;
+  document.getElementById("effectStatus").textContent="This browser cannot transmit camera effects. Original video is being sent.";
+  localVideo.srcObject=localStream;return;
+ }
+ const vertex="attribute vec2 p;attribute vec2 uv;varying vec2 v;void main(){gl_Position=vec4(p,0.0,1.0);v=uv;}";
+ const fragment="precision mediump float;varying vec2 v;uniform sampler2D tex;uniform vec2 px;uniform float smoothAmt;uniform float bright;void main(){vec3 c=texture2D(tex,v).rgb;vec3 b=(texture2D(tex,v+vec2(px.x,0.0)).rgb+texture2D(tex,v-vec2(px.x,0.0)).rgb+texture2D(tex,v+vec2(0.0,px.y)).rgb+texture2D(tex,v-vec2(0.0,px.y)).rgb)*0.25;float skin= smoothstep(0.02,0.20,c.r-c.g)*smoothstep(0.015,0.20,c.g-c.b)*smoothstep(0.08,0.48,c.r);float amount=smoothAmt*skin*0.42;c=mix(c,mix(c,b,0.55),amount);c=clamp((c-0.5)*(1.0+smoothAmt*0.035)+0.5+bright,0.0,1.0);gl_FragColor=vec4(c,1.0);}";
+ const compile=(type,source)=>{const sh=gl.createShader(type);gl.shaderSource(sh,source);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(sh)||"Shader error");return sh;};
+ try{
+  const program=gl.createProgram();gl.attachShader(program,compile(gl.VERTEX_SHADER,vertex));gl.attachShader(program,compile(gl.FRAGMENT_SHADER,fragment));gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error("Could not start video effects");
+  gl.useProgram(program);
+  const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,0,0,1,-1,1,0,-1,1,0,1,1,1,1,1]),gl.STATIC_DRAW);
+  const p=gl.getAttribLocation(program,"p"),uv=gl.getAttribLocation(program,"uv");
+  gl.enableVertexAttribArray(p);gl.vertexAttribPointer(p,2,gl.FLOAT,false,16,0);
+  gl.enableVertexAttribArray(uv);gl.vertexAttribPointer(uv,2,gl.FLOAT,false,16,8);
+  const texture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texture);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  processorGL={gl,program,texture};
+  outgoingStream=processorCanvas.captureStream(20);
+  localStream.getAudioTracks().forEach(t=>outgoingStream.addTrack(t));
+  localVideo.srcObject=outgoingStream;processorReady=true;
+  processorVideo.play().catch(()=>{});
+  const tex=gl.getUniformLocation(program,"tex"),px=gl.getUniformLocation(program,"px"),smooth=gl.getUniformLocation(program,"smoothAmt"),bright=gl.getUniformLocation(program,"bright");
+  gl.uniform1i(tex,0);gl.uniform2f(px,1/width,1/height);
+  const draw=now=>{
+   if(!processorReady||!processorVideo||!processorGL)return;
+   processorFrame=requestAnimationFrame(draw);
+   if(now-processorLastFrame<48||processorVideo.readyState<2)return;
+   processorLastFrame=now;
+   try{
+    gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,processorVideo);
+    gl.uniform1f(smooth,beautyEnabled?beautyIntensity/100:0.0);
+    gl.uniform1f(bright,beautyEnabled?beautyBrightness/100:0.0);
+    gl.viewport(0,0,width,height);gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+   }catch(e){document.getElementById("effectStatus").textContent="Video effects paused. Original camera remains available.";}
+  };
+  processorFrame=requestAnimationFrame(draw);
+  document.getElementById("effectStatus").textContent="Video processing ready. Beauty settings are included in the outgoing video.";
+ }catch(e){
+  processorReady=false;outgoingStream=localStream;localVideo.srcObject=localStream;
+  document.getElementById("effectStatus").textContent="Video effects are unavailable here. Original video is being sent.";
+ }
+}
+function updateCameraTools(){
+ document.getElementById("mirrorButton").textContent="Mirror preview: "+(mirrorEnabled?"On":"Off");
+ document.getElementById("mirrorButton").classList.toggle("active",mirrorEnabled);
+ document.getElementById("beautyButton").textContent="Beauty mode: "+(beautyEnabled?"On":"Off");
+ document.getElementById("beautyButton").classList.toggle("active",beautyEnabled);
+ document.getElementById("beautyIntensity").value=beautyIntensity;
+ document.getElementById("beautyValue").textContent=beautyIntensity+"%";
+ document.getElementById("beautyBrightness").value=beautyBrightness;
+ document.getElementById("brightnessValue").textContent=beautyBrightness>0?"+"+beautyBrightness:String(beautyBrightness);
+ localVideo.style.transform=mirrorEnabled?"scaleX(-1)":"none";
+ document.getElementById("beautyIntensity").disabled=!beautyEnabled;
+ document.getElementById("beautyBrightness").disabled=!beautyEnabled;
+}
+function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
+function toggleBeauty(){
+ beautyEnabled=!beautyEnabled;updateCameraTools();
+ document.getElementById("effectStatus").textContent=processorReady?(beautyEnabled?"Beauty effects are being sent to the other participant.":"Beauty effects are off. Natural camera video is being sent."):"This browser supports preview only. No enhanced video is being transmitted.";
+}
+function setBeautyIntensity(value){beautyIntensity=Math.max(0,Math.min(100,Number(value)||0));updateCameraTools();}
+function setBeautyBrightness(value){beautyBrightness=Math.max(-10,Math.min(10,Number(value)||0));updateCameraTools();}
 
 function startTranslation(){
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -417,6 +530,11 @@ function cleanupResources(){
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
  if(dataConnection){const conn=dataConnection;dataConnection=null;try{conn.close();}catch{}}
  if(peer){const currentPeer=peer;peer=null;try{currentPeer.destroy();}catch{}}
+ if(processorFrame){cancelAnimationFrame(processorFrame);processorFrame=0;}
+ if(outgoingStream&&outgoingStream!==localStream){outgoingStream.getTracks().forEach(track=>track.stop());}
+ outgoingStream=null;processorReady=false;processorGL=null;
+ if(processorVideo){processorVideo.pause();processorVideo.srcObject=null;processorVideo.remove();processorVideo=null;}
+ if(processorCanvas){processorCanvas.width=1;processorCanvas.height=1;processorCanvas=null;}
  if(localStream){localStream.getTracks().forEach(track=>track.stop());localStream=null;}
  micEnabled=true;cameraEnabled=true;updateMediaButtons();
 }
@@ -437,6 +555,7 @@ function endCall(){
  finishCall(true,"You ended the call.");
 }
 
+updateCameraTools();
 const existingRoom=new URLSearchParams(location.search).get("room");
 if(existingRoom)document.getElementById("room").value=location.href;
 </script>
