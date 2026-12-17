@@ -3,161 +3,309 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#101827">
-<title>Thai Bridge</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thai Bridge Live</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <style>
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  padding: 24px 16px;
-  background: #101827;
-  color: white;
-  font-family: Arial, sans-serif;
-}
-.app {
-  max-width: 500px;
-  margin: 30px auto;
-}
-h1 { text-align: center; font-size: 32px; }
-.sub { text-align: center; color: #aab5c5; }
-label { display: block; margin: 22px 0 8px; }
-textarea {
-  width: 100%;
-  min-height: 125px;
-  padding: 15px;
-  border: 1px solid #40506a;
-  border-radius: 12px;
-  background: #1d293b;
-  color: white;
-  font-size: 17px;
-  resize: vertical;
-}
-button {
-  border: 0;
-  border-radius: 10px;
-  padding: 14px;
-  font-size: 16px;
-  font-weight: bold;
-  cursor: pointer;
-}
-.main {
-  width: 100%;
-  margin-top: 16px;
-  background: #36c99a;
-  color: #10251f;
-}
-.actions { display: flex; gap: 10px; margin-top: 12px; }
-.actions button { flex: 1; background: #293950; color: white; }
-#status { color: #aab5c5; text-align: center; min-height: 24px; }
+*{box-sizing:border-box}
+body{margin:0;background:#101827;color:white;font-family:Arial,sans-serif;padding:18px}
+main{max-width:520px;margin:auto}
+h1{text-align:center}
+.sub{text-align:center;color:#aab5c5}
+.panel{background:#1d293b;padding:16px;border-radius:15px;margin:15px 0}
+button,select{padding:13px;border:0;border-radius:9px;font-size:16px}
+button{background:#36c99a;color:#10251f;font-weight:bold;width:100%;margin-top:10px}
+select{width:100%;background:#293950;color:white;margin-top:8px}
+input{width:100%;padding:13px;border-radius:9px;border:0;margin-top:10px}
+video{width:100%;background:#080d15;border-radius:12px;margin-top:10px}
+#status{color:#aab5c5;text-align:center}
+#captions{min-height:100px;white-space:pre-wrap;line-height:1.6}
+.small{font-size:12px;color:#aab5c5;line-height:1.5}
 </style>
 </head>
 <body>
-<div class="app">
-  <h1>🌏 Thai Bridge</h1>
-  <p class="sub">Your English and Thai translator</p>
+<main>
+<h1>🌏 Thai Bridge Live</h1>
+<p class="sub">Talk naturally. Understand each other.</p>
 
-  <label id="sourceLabel">English</label>
-  <textarea id="source" placeholder="Type something here..."></textarea>
-
-  <button class="main" onclick="translateText()">Translate</button>
-
-  <label id="resultLabel">Thai translation</label>
-  <textarea id="result" placeholder="Your translation appears here..." readonly></textarea>
-
-  <div class="actions">
-    <button onclick="swapLanguages()">⇅ Swap</button>
-    <button onclick="copyText()">Copy</button>
-    <button onclick="speakText()">🔊 Listen</button>
-  </div>
-
-  <p id="status">Ready to translate</p>
+<div class="panel">
+  <b>Your language</b>
+  <select id="language">
+    <option value="en">English</option>
+    <option value="th">Thai</option>
+  </select>
+  <p class="small">Choose the language you will speak.</p>
 </div>
 
+<div class="panel">
+  <b>Create a new call</b>
+  <button onclick="createRoom()">Create room</button>
+  <input id="invite" readonly placeholder="Your invitation link appears here">
+  <button onclick="copyInvite()">Copy invitation link</button>
+</div>
+
+<div class="panel">
+  <b>Join someone else's call</b>
+  <input id="room" placeholder="Paste invitation link">
+  <button onclick="joinRoom()">Join call</button>
+</div>
+
+<div class="panel">
+  <b>Video call</b>
+  <video id="remoteVideo" autoplay playsinline></video>
+  <p class="small">Other person</p>
+  <video id="localVideo" autoplay muted playsinline></video>
+  <p class="small">You</p>
+  <button onclick="startTranslation()">Start live translation</button>
+  <button onclick="stopTranslation()" style="background:#d65b68;color:white">Stop translation</button>
+  <p id="status">Create or join a room to begin.</p>
+</div>
+
+<div class="panel">
+  <b>Live translated subtitles</b>
+  <div id="captions">Your translated conversation will appear here.</div>
+</div>
+
+<p class="small">
+This prototype uses third-party calling, speech and translation services.
+Do not use it for private or sensitive conversations.
+Both people need to allow microphone and camera access.
+</p>
+</main>
+
 <script>
-let from = "en";
-let to = "th";
+let peer, localStream, dataConnection, recognition;
+let active = false;
+let role = "";
+let roomId = "";
+let language = "en";
 
-async function translateText() {
-  const input = document.getElementById("source").value.trim();
-  const status = document.getElementById("status");
-  const output = document.getElementById("result");
+const statusText = document.getElementById("status");
+const captions = document.getElementById("captions");
 
-  if (!input) {
-    status.textContent = "Please enter some text first.";
-    return;
+function status(message) {
+  statusText.textContent = message;
+}
+
+async function getMedia() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Camera and microphone are not available here. Open this site in Safari or Chrome using HTTPS.");
   }
 
-  status.textContent = "Translating...";
-  output.value = "";
+  localStream = await navigator.mediaDevices.getUserMedia({
+    video: true,
+    audio: true
+  });
 
+  document.getElementById("localVideo").srcObject = localStream;
+}
+
+function setupPeer() {
+  return new Promise((resolve, reject) => {
+    peer = new Peer();
+
+    peer.on("open", id => resolve(id));
+    peer.on("error", err => {
+      status("Connection error: " + err.type);
+      reject(err);
+    });
+
+    peer.on("connection", conn => {
+      dataConnection = conn;
+      setupData(conn);
+    });
+
+    peer.on("call", call => {
+      call.answer(localStream);
+      call.on("stream", stream => {
+        document.getElementById("remoteVideo").srcObject = stream;
+      });
+    });
+  });
+}
+
+function setupData(conn) {
+  dataConnection = conn;
+
+  conn.on("open", () => {
+    status("Connected! Both people can start translation.");
+  });
+
+  conn.on("data", async message => {
+    if (message.type === "speech") {
+      await translateIncoming(message.text, message.from);
+    }
+  });
+
+  conn.on("close", () => status("Other person disconnected."));
+}
+
+async function createRoom() {
   try {
-    const url = "https://api.mymemory.translated.net/get?q="
-      + encodeURIComponent(input)
-      + "&langpair=" + from + "|" + to;
+    role = "host";
+    language = document.getElementById("language").value;
+    status("Requesting camera and microphone...");
+    await getMedia();
 
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Translation service unavailable");
+    status("Creating your room...");
+    roomId = await setupPeer();
 
-    const data = await response.json();
+    const link = location.origin + location.pathname +
+      "?room=" + encodeURIComponent(roomId);
 
-    if (data.responseStatus !== 200) {
-      throw new Error(data.responseDetails || "Translation failed");
+    document.getElementById("invite").value = link;
+    status("Room created! Share your invitation link.");
+  } catch (err) {
+    status(err.message || "Could not create room.");
+  }
+}
+
+async function joinRoom() {
+  try {
+    const entered = document.getElementById("room").value.trim();
+    const room = entered.includes("?room=")
+      ? new URL(entered).searchParams.get("room")
+      : entered;
+
+    if (!room) {
+      status("Please enter a valid invitation link.");
+      return;
     }
 
-    output.value = data.responseData.translatedText;
-    status.textContent = "Translation complete!";
-  } catch (error) {
-    status.textContent = "Could not translate. Please try again.";
+    role = "guest";
+    language = document.getElementById("language").value;
+    roomId = room;
+
+    status("Requesting camera and microphone...");
+    await getMedia();
+
+    status("Connecting to the room...");
+    await setupPeer();
+
+    const conn = peer.connect(roomId);
+    setupData(conn);
+
+    const call = peer.call(roomId, localStream);
+
+    call.on("stream", stream => {
+      document.getElementById("remoteVideo").srcObject = stream;
+      status("Call connected! Start live translation.");
+    });
+
+    call.on("error", () => status("Call connection failed."));
+  } catch (err) {
+    status(err.message || "Could not join room.");
   }
 }
 
-function swapLanguages() {
-  [from, to] = [to, from];
-
-  const source = document.getElementById("source");
-  const result = document.getElementById("result");
-  const temp = source.value;
-
-  source.value = result.value;
-  result.value = temp;
-
-  document.getElementById("sourceLabel").textContent =
-    from === "en" ? "English" : "Thai";
-
-  document.getElementById("resultLabel").textContent =
-    to === "th" ? "Thai translation" : "English translation";
-
-  document.getElementById("status").textContent = "Languages switched";
-}
-
-async function copyText() {
-  const text = document.getElementById("result").value;
-  if (!text) {
-    document.getElementById("status").textContent = "Nothing to copy.";
-    return;
-  }
+async function copyInvite() {
+  const link = document.getElementById("invite").value;
+  if (!link) return status("Create a room first.");
 
   try {
-    await navigator.clipboard.writeText(text);
-    document.getElementById("status").textContent = "Copied!";
+    await navigator.clipboard.writeText(link);
+    status("Invitation link copied!");
   } catch {
-    document.getElementById("status").textContent =
-      "Copy not available in this browser.";
+    status("Please select and copy the invitation link.");
   }
 }
 
-function speakText() {
-  const text = document.getElementById("result").value;
-  if (!text) {
-    document.getElementById("status").textContent = "Nothing to read.";
+function startTranslation() {
+  const SpeechRecognition =
+    window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+    status("Live speech recognition is not supported in this browser.");
     return;
   }
 
+  if (!dataConnection || !dataConnection.open) {
+    status("Wait until the other person joins.");
+    return;
+  }
+
+  if (active) return;
+
+  active = true;
+  recognition = new SpeechRecognition();
+  recognition.lang = language === "en" ? "en-US" : "th-TH";
+  recognition.continuous = true;
+  recognition.interimResults = false;
+
+  recognition.onresult = event => {
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) {
+        const spoken = event.results[i][0].transcript.trim();
+
+        if (spoken && dataConnection?.open) {
+          dataConnection.send({
+            type: "speech",
+            text: spoken,
+            from: language
+          });
+        }
+      }
+    }
+  };
+
+  recognition.onerror = event => {
+    status("Speech recognition: " + event.error);
+  };
+
+  recognition.onend = () => {
+    if (active) {
+      try { recognition.start(); } catch {}
+    }
+  };
+
+  try {
+    recognition.start();
+    status("Listening for your speech...");
+  } catch {
+    status("Could not start speech recognition. Try again.");
+  }
+}
+
+async function translateIncoming(text, from) {
+  const to = from === "en" ? "th" : "en";
+
+  try {
+    const url = "https://api.mymemory.translated.net/get?q=" +
+      encodeURIComponent(text) + "&langpair=" + from + "|" + to;
+
+    const response = await fetch(url);
+    const data = await response.json();
+
+    if (data.responseStatus !== 200) throw new Error("Translation failed");
+
+    const translated = data.responseData.translatedText;
+
+    captions.textContent =
+      (from === "en" ? "English → Thai: " : "Thai → English: ") +
+      translated + "\n\n" + captions.textContent;
+
+    const speech = new SpeechSynthesisUtterance(translated);
+    speech.lang = to === "th" ? "th-TH" : "en-US";
+    speechSynthesis.speak(speech);
+
+  } catch {
+    captions.textContent = "Translation failed. Please try speaking again.\n\n" +
+      captions.textContent;
+  }
+}
+
+function stopTranslation() {
+  active = false;
+
+  if (recognition) recognition.stop();
+
   speechSynthesis.cancel();
-  const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = to === "th" ? "th-TH" : "en-US";
-  speechSynthesis.speak(speech);
+  status("Translation stopped.");
+}
+
+const existingRoom = new URLSearchParams(location.search).get("room");
+if (existingRoom) {
+  document.getElementById("room").value = location.href;
 }
 </script>
 </body>
