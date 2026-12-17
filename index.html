@@ -377,7 +377,7 @@ async function translateIncoming(text,from){
   const data=await response.json();
   if(data.responseStatus!==200)throw new Error("Translation failed");
   const translated=data.responseData.translatedText;
-  captions.textContent=(source==="en"?"English → Thai: ":"Thai → English: ")+translated;
+  captions.textContent=(source==="en"?"English → Thai: ":"Thai → English: ")+translated+"\n\n"+captions.textContent;
   if("speechSynthesis" in window&&"SpeechSynthesisUtterance" in window){
    const speech=new SpeechSynthesisUtterance(translated);
    speech.lang=target==="th"?"th-TH":"en-US";
