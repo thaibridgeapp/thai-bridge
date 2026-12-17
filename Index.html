@@ -1,0 +1,164 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#101827">
+<title>Thai Bridge</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding: 24px 16px;
+  background: #101827;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+.app {
+  max-width: 500px;
+  margin: 30px auto;
+}
+h1 { text-align: center; font-size: 32px; }
+.sub { text-align: center; color: #aab5c5; }
+label { display: block; margin: 22px 0 8px; }
+textarea {
+  width: 100%;
+  min-height: 125px;
+  padding: 15px;
+  border: 1px solid #40506a;
+  border-radius: 12px;
+  background: #1d293b;
+  color: white;
+  font-size: 17px;
+  resize: vertical;
+}
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 16px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.main {
+  width: 100%;
+  margin-top: 16px;
+  background: #36c99a;
+  color: #10251f;
+}
+.actions { display: flex; gap: 10px; margin-top: 12px; }
+.actions button { flex: 1; background: #293950; color: white; }
+#status { color: #aab5c5; text-align: center; min-height: 24px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🌏 Thai Bridge</h1>
+  <p class="sub">Your English and Thai translator</p>
+
+  <label id="sourceLabel">English</label>
+  <textarea id="source" placeholder="Type something here..."></textarea>
+
+  <button class="main" onclick="translateText()">Translate</button>
+
+  <label id="resultLabel">Thai translation</label>
+  <textarea id="result" placeholder="Your translation appears here..." readonly></textarea>
+
+  <div class="actions">
+    <button onclick="swapLanguages()">⇅ Swap</button>
+    <button onclick="copyText()">Copy</button>
+    <button onclick="speakText()">🔊 Listen</button>
+  </div>
+
+  <p id="status">Ready to translate</p>
+</div>
+
+<script>
+let from = "en";
+let to = "th";
+
+async function translateText() {
+  const input = document.getElementById("source").value.trim();
+  const status = document.getElementById("status");
+  const output = document.getElementById("result");
+
+  if (!input) {
+    status.textContent = "Please enter some text first.";
+    return;
+  }
+
+  status.textContent = "Translating...";
+  output.value = "";
+
+  try {
+    const url = "https://api.mymemory.translated.net/get?q="
+      + encodeURIComponent(input)
+      + "&langpair=" + from + "|" + to;
+
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Translation service unavailable");
+
+    const data = await response.json();
+
+    if (data.responseStatus !== 200) {
+      throw new Error(data.responseDetails || "Translation failed");
+    }
+
+    output.value = data.responseData.translatedText;
+    status.textContent = "Translation complete!";
+  } catch (error) {
+    status.textContent = "Could not translate. Please try again.";
+  }
+}
+
+function swapLanguages() {
+  [from, to] = [to, from];
+
+  const source = document.getElementById("source");
+  const result = document.getElementById("result");
+  const temp = source.value;
+
+  source.value = result.value;
+  result.value = temp;
+
+  document.getElementById("sourceLabel").textContent =
+    from === "en" ? "English" : "Thai";
+
+  document.getElementById("resultLabel").textContent =
+    to === "th" ? "Thai translation" : "English translation";
+
+  document.getElementById("status").textContent = "Languages switched";
+}
+
+async function copyText() {
+  const text = document.getElementById("result").value;
+  if (!text) {
+    document.getElementById("status").textContent = "Nothing to copy.";
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(text);
+    document.getElementById("status").textContent = "Copied!";
+  } catch {
+    document.getElementById("status").textContent =
+      "Copy not available in this browser.";
+  }
+}
+
+function speakText() {
+  const text = document.getElementById("result").value;
+  if (!text) {
+    document.getElementById("status").textContent = "Nothing to read.";
+    return;
+  }
+
+  speechSynthesis.cancel();
+  const speech = new SpeechSynthesisUtterance(text);
+  speech.lang = to === "th" ? "th-TH" : "en-US";
+  speechSynthesis.speak(speech);
+}
+</script>
+</body>
+</html>
