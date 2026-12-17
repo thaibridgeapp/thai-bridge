@@ -459,7 +459,7 @@ function updateCameraTools(){
 function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 function toggleBeauty(){
  beautyEnabled=!beautyEnabled;updateCameraTools();
- document.getElementById("effectStatus").textContent=processorReady?(beautyEnabled?"Beauty effects are being sent to the other participant.":"Beauty effects are off. Natural camera video is being sent."):"This browser supports preview only. No enhanced video is being transmitted.";
+ document.getElementById("effectStatus").textContent=processorReady?(beautyEnabled?"Beauty effects are being sent to the other participant.":"Beauty effects are off. Natural camera video is being sent."):"Beauty mode is unavailable in this browser. Original video is being sent.";
 }
 function setBeautyIntensity(value){beautyIntensity=Math.max(0,Math.min(100,Number(value)||0));updateCameraTools();}
 function setBeautyBrightness(value){beautyBrightness=Math.max(-10,Math.min(10,Number(value)||0));updateCameraTools();}
@@ -536,7 +536,7 @@ function cleanupResources(){
  if(processorVideo){processorVideo.pause();processorVideo.srcObject=null;processorVideo.remove();processorVideo=null;}
  if(processorCanvas){processorCanvas.width=1;processorCanvas.height=1;processorCanvas=null;}
  if(localStream){localStream.getTracks().forEach(track=>track.stop());localStream=null;}
- micEnabled=true;cameraEnabled=true;updateMediaButtons();
+ micEnabled=true;cameraEnabled=true;updateMediaButtons();updateCameraTools();
 }
 
 function finishCall(notify,message){
