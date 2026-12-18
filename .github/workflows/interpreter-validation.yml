@@ -36,6 +36,8 @@ jobs:
           grep -q 'ThaiBridgeInterpreter.start' index.html
           grep -q 'tb:audio-start' index.html
           grep -q 'tb:interpreter-status' index.html
+          grep -q 'tb:playback-error' index.html
+          grep -q 'tb:playback-error' interpreter.js
           grep -q 'remoteVideo.muted' index.html
           grep -q 'tb:audio-chunk' interpreter.js
           grep -q 'Xenova/whisper-tiny' interpreter.js
