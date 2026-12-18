@@ -28,7 +28,7 @@ The official Piper Thai TSync2 voice is not used because its training data licen
 
 ## Device limits
 
-The selected M2M100 browser model has a very large quantized decoder file (about 860 MB) and needs additional memory for the encoder, Whisper, TTS and runtime. The interpreter therefore blocks automatic model loading on iPhone/iPad Safari and on devices reporting less than 8 GB memory. Safari desktop without a device-memory report is also blocked rather than risking a browser crash. Video calling remains available on those devices.
+The selected M2M100 q8 browser model uses roughly 344 MB for its quantized decoder and 288 MB for its quantized encoder (about 632 MB combined), before tokenizer files, Whisper, TTS and runtime memory. The interpreter therefore blocks automatic model loading on iPhone/iPad Safari and on devices reporting less than 8 GB memory. Safari desktop without a device-memory report is also blocked rather than risking a browser crash. Video calling remains available on those devices.
 
 The models are downloaded on first use and cached where browser storage permits. Storage can be evicted by the browser. Offline operation is not guaranteed.
 
