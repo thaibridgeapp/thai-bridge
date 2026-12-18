@@ -119,7 +119,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
 
 try {
   await page.goto('http://127.0.0.1:4173/tts-smoke-test.html', { waitUntil: 'domcontentloaded' });
-  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), { timeout: 900000 });
+  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 900000 });
   const result = await page.evaluate(() => window.__ttsResult);
   console.log(JSON.stringify({ result, browserErrors: errors }, null, 2));
   if (result.errors.length || !result.tests.some(x => x.startsWith('PASS:')) || errors.some(x => x.startsWith('pageerror:'))) {
