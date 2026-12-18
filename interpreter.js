@@ -199,6 +199,42 @@
     }
     if (token !== generation) return;
     status('Thai and English local voice generation tests passed.');
+    return { thaiCheck, englishCheck };
+  }
+
+
+  async function decodeWavBlob(blob) {
+    const buffer = await blob.arrayBuffer();
+    const view = new DataView(buffer);
+    let offset = 12;
+    let sampleRate = 0;
+    let channels = 0;
+    let bitsPerSample = 0;
+    let dataOffset = -1;
+    let dataLength = 0;
+    while (offset + 8 <= buffer.byteLength) {
+      const id = String.fromCharCode(
+        view.getUint8(offset), view.getUint8(offset + 1),
+        view.getUint8(offset + 2), view.getUint8(offset + 3)
+      );
+      const size = view.getUint32(offset + 4, true);
+      if (id === 'fmt ') {
+        channels = view.getUint16(offset + 10, true);
+        sampleRate = view.getUint32(offset + 12, true);
+        bitsPerSample = view.getUint16(offset + 22, true);
+      } else if (id === 'data') {
+        dataOffset = offset + 8;
+        dataLength = size;
+        break;
+      }
+      offset += 8 + size + (size % 2);
+    }
+    if (dataOffset < 0 || bitsPerSample !== 16 || channels !== 1 || !sampleRate) {
+      throw new Error('The English TTS self-test did not produce a supported mono 16-bit WAV file.');
+    }
+    const samples = new Float32Array(Math.floor(dataLength / 2));
+    for (let i = 0; i < samples.length; i++) samples[i] = view.getInt16(dataOffset + i * 2, true) / 32768;
+    return { samples, sampleRate };
   }
 
   function detectLanguage(text) {
@@ -440,8 +476,36 @@
         }
       });
       if (token !== generation) return;
-      await initializeTts(token);
+      const ttsChecks = await initializeTts(token);
       if (token !== generation) return;
+      status('Testing English and Thai speech recognition locally…');
+      const thaiAsrCheck = await asr(resample(ttsChecks.thaiCheck.audio, ttsChecks.thaiCheck.sampleRate, 16000), {
+        sampling_rate: 16000, task: 'transcribe'
+      });
+      if (!/[\\u0E00-\\u0E7F]/.test(String(thaiAsrCheck && thaiAsrCheck.text || ''))) {
+        throw new Error('The Thai speech recognition self-test did not return Thai text.');
+      }
+      const englishWav = await decodeWavBlob(ttsChecks.englishCheck.file);
+      const englishAsrCheck = await asr(resample(englishWav.samples, englishWav.sampleRate, 16000), {
+        sampling_rate: 16000, task: 'transcribe'
+      });
+      if (!String(englishAsrCheck && englishAsrCheck.text || '').trim() ||
+          /[\\u0E00-\\u0E7F]/.test(String(englishAsrCheck.text || ''))) {
+        throw new Error('The English speech recognition self-test did not return English text.');
+      }
+      status('English and Thai speech recognition self-tests passed.');
+      status('Testing both translation directions locally…');
+      const enToTh = await translate('Hello, how are you?', { src_lang: 'en', tgt_lang: 'th', max_new_tokens: 48 });
+      const thaiTranslation = String(enToTh && enToTh[0] && enToTh[0].translation_text || '').trim();
+      if (!/[\\u0E00-\\u0E7F]/.test(thaiTranslation)) {
+        throw new Error('The English-to-Thai translation self-test failed.');
+      }
+      const thToEn = await translate('สวัสดี คุณสบายดีไหม', { src_lang: 'th', tgt_lang: 'en', max_new_tokens: 48 });
+      const englishTranslation = String(thToEn && thToEn[0] && thToEn[0].translation_text || '').trim();
+      if (!englishTranslation || /[\\u0E00-\\u0E7F]/.test(englishTranslation)) {
+        throw new Error('The Thai-to-English translation self-test failed.');
+      }
+      status('Both translation directions passed local self-tests.');
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       context = new AudioContextClass();
       if (context.state === 'suspended') await context.resume();
