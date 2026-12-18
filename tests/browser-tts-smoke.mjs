@@ -245,7 +245,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     transformers.env.useBrowserCache = true;
     transformers.env.useFS = false;
     let whisperProgress = -10;
-    const asr = await withTimeout(transformers.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+    const asr = await withTimeout(transformers.pipeline('automatic-speech-recognition', 'Xenova/whisper-base', {
       dtype: 'q8',
       progress_callback: progress => {
         if (progress && progress.status === 'progress' && progress.total) {
