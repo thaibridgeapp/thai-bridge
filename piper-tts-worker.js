@@ -23,7 +23,7 @@ async function initialize() {
     if (typeof piper.TtsSession !== 'function') {
       throw new Error('The Piper TTS package did not expose its TtsSession browser runtime.');
     }
-    session = new piper.TtsSession({
+    session = await piper.TtsSession.create({
       voiceId: ENGLISH_VOICE,
       allowLocalModels: true,
       fallbackStrategy: 'cdn',
@@ -35,9 +35,6 @@ async function initialize() {
       },
       logger: message => postStatus('Piper: ' + message)
     });
-    if (session.waitReady && typeof session.waitReady.then === 'function') {
-      await session.waitReady;
-    }
     if (!session.ready) throw new Error('Piper TTS session did not become ready.');
     postStatus('Piper English voice model and ONNX runtime are ready.');
     return session;
@@ -64,12 +61,12 @@ self.onmessage = async event => {
   }
   if (message.type === 'generate') {
     try {
-      const activeSession = await initialize();
+      const active = await initialize();
       if (typeof message.text !== 'string' || !message.text.trim()) {
         throw new Error('No English text was provided to Piper.');
       }
       postStatus('Generating English speech in the Piper Web Worker…');
-      const file = await activeSession.predict(message.text);
+      const file = await active.predict(message.text);
       if (!(file instanceof Blob) || file.size < 44) {
         throw new Error('Piper did not return a valid WAV file.');
       }
