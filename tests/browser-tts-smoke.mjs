@@ -237,6 +237,65 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       peerA.destroy();
       peerB.destroy();
     }
+    say('Whisper Tiny: loading the real multilingual speech recognition model');
+    const transformers = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
+    transformers.env.allowLocalModels = false;
+    transformers.env.useBrowserCache = true;
+    transformers.env.useFS = false;
+    const asr = await withTimeout(transformers.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
+      dtype: 'q8',
+      progress_callback: progress => {
+        if (progress && progress.status === 'progress' && progress.total) {
+          say('Downloading Whisper Tiny: ' + Math.round(progress.loaded / progress.total * 100) + '%');
+        }
+      }
+    }), 600000, 'Whisper Tiny model loading');
+    async function wavTo16k(blob) {
+      const context = new AudioContext();
+      try {
+        const decoded = await context.decodeAudioData(await blob.arrayBuffer());
+        const input = decoded.getChannelData(0);
+        const output = new Float32Array(Math.floor(input.length * 16000 / decoded.sampleRate));
+        const ratio = decoded.sampleRate / 16000;
+        for (let i = 0; i < output.length; i++) {
+          const position = i * ratio;
+          const left = Math.floor(position);
+          const right = Math.min(left + 1, input.length - 1);
+          const fraction = position - left;
+          output[i] = input[left] * (1 - fraction) + input[right] * fraction;
+        }
+        return output;
+      } finally {
+        await context.close();
+      }
+    }
+    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'English Whisper recognition');
+    assert(!!String(englishAsr.text || '').trim() && !/[\\u0E00-\\u0E7F]/.test(String(englishAsr.text || '')),
+      'Whisper recognized generated English speech as English');
+    const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'Thai Whisper recognition');
+    assert(/[\\u0E00-\\u0E7F]/.test(String(thaiAsr.text || '')),
+      'Whisper recognized generated Thai speech as Thai');
+
+    say('M2M100: loading the actual bidirectional translation model');
+    const translator = await withTimeout(transformers.pipeline('translation', 'Xenova/m2m100_418M', {
+      dtype: 'q8',
+      progress_callback: progress => {
+        if (progress && progress.status === 'progress' && progress.total) {
+          say('Downloading M2M100: ' + Math.round(progress.loaded / progress.total * 100) + '%');
+        }
+      }
+    }), 900000, 'M2M100 translation model loading');
+    const enToTh = await withTimeout(translator('Hello, how are you?', {
+      src_lang: 'en', tgt_lang: 'th', max_new_tokens: 48
+    }), 120000, 'English-to-Thai translation');
+    assert(/[\\u0E00-\\u0E7F]/.test(String(enToTh[0]?.translation_text || '')),
+      'M2M100 translated English to Thai');
+    const thToEn = await withTimeout(translator('สวัสดี คุณสบายดีไหม', {
+      src_lang: 'th', tgt_lang: 'en', max_new_tokens: 48
+    }), 120000, 'Thai-to-English translation');
+    assert(!!String(thToEn[0]?.translation_text || '').trim() &&
+      !/[\\u0E00-\\u0E7F]/.test(String(thToEn[0]?.translation_text || '')),
+      'M2M100 translated Thai to English');
     try { await thaiTts.session.release(); } catch (_) {}
     window.__ttsResult = result;
     say('PASS: both voice models generated and browser-decoded real audio');
@@ -250,7 +309,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
 try {
   const response = await page.goto('http://127.0.0.1:4173/tts-smoke-test.html', { waitUntil: 'domcontentloaded' });
   if (!response || response.status() !== 200) throw new Error('Voice test page did not load successfully. HTTP ' + (response && response.status()));
-  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 600000 });
+  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 1200000 });
   const result = await page.evaluate(() => window.__ttsResult);
   console.log(JSON.stringify({ result, browserErrors: errors }, null, 2));
   if (result.errors.length || !result.tests.some(x => x.startsWith('PASS:')) || errors.some(x => x.startsWith('pageerror:'))) {
