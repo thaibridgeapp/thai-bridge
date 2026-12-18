@@ -10,7 +10,10 @@ self.addEventListener('fetch',e=>{
   if(cached)return cached;
   try{
    const res=await fetch(req);
-   if(res&&res.ok&&(req.url.startsWith(self.location.origin)||req.mode==='cors')){
+   // Cache only the small same-origin test page and worker here.
+   // Transformers.js manages model files in its own browser cache. Duplicating
+   // hundreds of MB of cross-origin model files in this cache can exhaust iPhone storage.
+   if(res&&res.ok&&new URL(req.url).origin===self.location.origin){
     try{await cache.put(req,res.clone());}catch(err){}
    }
    return res;
