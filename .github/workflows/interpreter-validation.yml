@@ -18,8 +18,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check interpreter JavaScript syntax
-        run: node --check interpreter.js
+      - name: Check interpreter and Piper worker JavaScript syntax
+        run: |
+          node --check interpreter.js
+          node --check piper-tts-worker.js
+          node --check tests/browser-tts-smoke.mjs
       - name: Extract and check application JavaScript
         run: |
           python3 - <<'PY'
@@ -55,4 +58,8 @@ jobs:
           grep -q 'englishAsrCheck' interpreter.js
           grep -q 'enToTh' interpreter.js
           grep -q 'thToEn' interpreter.js
-          grep -q 'new Audio(url)' interpreter.js
+          grep -q 'new AudioContextClass' interpreter.js
+          grep -q 'piper-tts-worker.js' interpreter.js
+          grep -q 'PiperWebEngine' piper-tts-worker.js
+          grep -q 'piper_phonemize.data' piper-tts-worker.js
+          grep -q 'piper_phonemize.wasm' piper-tts-worker.js
