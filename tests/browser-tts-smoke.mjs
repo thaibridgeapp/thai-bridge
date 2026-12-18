@@ -183,11 +183,22 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
                 return;
               }
               try {
-                const encoded = transfer.chunks.join('');
-                if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error(label + ' PeerJS transfer contained invalid base64 data (length ' + encoded.length + ').');
-                const binary = atob(encoded);
-                const bytes = new Uint8Array(binary.length);
-                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                const decodedChunks = transfer.chunks.map(encoded => {
+                  if (typeof encoded !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+                    throw new Error(label + ' PeerJS transfer contained invalid base64 chunk data.');
+                  }
+                  const binary = atob(encoded);
+                  const bytes = new Uint8Array(binary.length);
+                  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                  return bytes;
+                });
+                const byteLength = decodedChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+                const bytes = new Uint8Array(byteLength);
+                let offset = 0;
+                for (const chunk of decodedChunks) {
+                  bytes.set(chunk, offset);
+                  offset += chunk.length;
+                }
                 clearTimeout(timer);
                 resolve(new Blob([bytes], { type: transfer.mime || 'audio/wav' }));
               } catch (error) {
