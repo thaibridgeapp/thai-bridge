@@ -6,6 +6,7 @@ import path from 'node:path';
 const root = process.cwd();
 const server = http.createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
+  if (pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   const file = pathname === '/' ? 'index.html' : pathname.slice(1);
   try {
     const body = await readFile(path.join(root, file));
@@ -62,12 +63,16 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     const audioContext = new AudioContext();
     const decoded = await audioContext.decodeAudioData(bytes.slice(0));
     assert(decoded.duration > 0.05 && decoded.sampleRate > 0, label + ': browser decoded the generated audio');
-    const player = new Audio(URL.createObjectURL(blob));
-    player.muted = true;
-    await player.play();
-    await new Promise(resolve => { player.onended = resolve; player.onerror = resolve; setTimeout(resolve, Math.min(2500, decoded.duration * 1000 + 300)); });
-    player.pause();
-    URL.revokeObjectURL(player.src);
+    await audioContext.resume();
+    const source = audioContext.createBufferSource();
+    source.buffer = decoded;
+    source.connect(audioContext.destination);
+    await new Promise(resolve => {
+      source.onended = resolve;
+      setTimeout(resolve, Math.min(5000, decoded.duration * 1000 + 300));
+      source.start(0);
+    });
+    try { source.disconnect(); } catch (_) {}
     await audioContext.close();
   }
   try {
@@ -242,11 +247,16 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     transformers.env.allowLocalModels = false;
     transformers.env.useBrowserCache = true;
     transformers.env.useFS = false;
+    let whisperProgress = -10;
     const asr = await withTimeout(transformers.pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny', {
       dtype: 'q8',
       progress_callback: progress => {
         if (progress && progress.status === 'progress' && progress.total) {
-          say('Downloading Whisper Tiny: ' + Math.round(progress.loaded / progress.total * 100) + '%');
+          const percent = Math.floor(progress.loaded / progress.total * 100);
+          if (percent === 100 || percent >= whisperProgress + 10) {
+            whisperProgress = percent;
+            say('Downloading Whisper Tiny: ' + percent + '%');
+          }
         }
       }
     }), 600000, 'Whisper Tiny model loading');
@@ -277,11 +287,16 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       'Whisper recognized generated Thai speech as Thai');
 
     say('M2M100: loading the actual bidirectional translation model');
+    let translationProgress = -10;
     const translator = await withTimeout(transformers.pipeline('translation', 'Xenova/m2m100_418M', {
       dtype: 'q8',
       progress_callback: progress => {
         if (progress && progress.status === 'progress' && progress.total) {
-          say('Downloading M2M100: ' + Math.round(progress.loaded / progress.total * 100) + '%');
+          const percent = Math.floor(progress.loaded / progress.total * 100);
+          if (percent === 100 || percent >= translationProgress + 10) {
+            translationProgress = percent;
+            say('Downloading M2M100: ' + percent + '%');
+          }
         }
       }
     }), 900000, 'M2M100 translation model loading');
@@ -309,7 +324,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
 try {
   const response = await page.goto('http://127.0.0.1:4173/tts-smoke-test.html', { waitUntil: 'domcontentloaded' });
   if (!response || response.status() !== 200) throw new Error('Voice test page did not load successfully. HTTP ' + (response && response.status()));
-  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 1200000 });
+  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 1800000 });
   const result = await page.evaluate(() => window.__ttsResult);
   console.log(JSON.stringify({ result, browserErrors: errors }, null, 2));
   if (result.errors.length || !result.tests.some(x => x.startsWith('PASS:')) || errors.some(x => x.startsWith('pageerror:'))) {
