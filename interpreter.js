@@ -21,6 +21,7 @@
   const MIN_UTTERANCE_MS = 550;
   const VAD_THRESHOLD = 0.012;
   const AUDIO_CHUNK_BYTES = 16 * 1024;
+  const MODEL_CACHE_NAME = 'thai-bridge-local-voice-models-v1';
 
   let running = false;
   let starting = false;
@@ -48,6 +49,53 @@
   let audioQueue = [];
   let currentAudio = null;
   let currentAudioUrl = null;
+  let thaiModelObjectUrls = [];
+
+  async function cachedObjectUrl(url) {
+    let response;
+    if ('caches' in window) {
+      const cache = await caches.open(MODEL_CACHE_NAME);
+      response = await cache.match(url);
+      if (!response) {
+        response = await fetch(url);
+        if (!response.ok) throw new Error('Model download failed: ' + response.status + ' ' + url);
+        try { await cache.put(url, response.clone()); } catch (_) {}
+      }
+    } else {
+      response = await fetch(url);
+      if (!response.ok) throw new Error('Model download failed: ' + response.status + ' ' + url);
+    }
+    const objectUrl = URL.createObjectURL(await response.blob());
+    thaiModelObjectUrls.push(objectUrl);
+    return objectUrl;
+  }
+
+  class BrowserCacheFetchProvider {
+    constructor() { this.objectUrls = []; }
+    async fetch(url) {
+      let response;
+      if ('caches' in window) {
+        const cache = await caches.open(MODEL_CACHE_NAME);
+        response = await cache.match(url);
+        if (!response) {
+          response = await fetch(url);
+          if (!response.ok) throw new Error('Voice download failed: ' + response.status + ' ' + url);
+          try { await cache.put(url, response.clone()); } catch (_) {}
+        }
+      } else {
+        response = await fetch(url);
+        if (!response.ok) throw new Error('Voice download failed: ' + response.status + ' ' + url);
+      }
+      if (url.endsWith('.json')) return response.json();
+      const objectUrl = URL.createObjectURL(await response.blob());
+      this.objectUrls.push(objectUrl);
+      return objectUrl;
+    }
+    destroy() {
+      this.objectUrls.forEach(url => URL.revokeObjectURL(url));
+      this.objectUrls = [];
+    }
+  }
 
   function status(message) {
     if (typeof report === 'function') report(message);
@@ -109,10 +157,15 @@
 
     const { ParadeeTTS } = await import(MAKHAM_BASE + 'tts.js');
     thaiTts = new ParadeeTTS();
+    const [thaiModelUrl, thaiConfigUrl, thaiDictUrl] = await Promise.all([
+      cachedObjectUrl(MAKHAM_BASE + 'paradee_thai_int8.onnx'),
+      cachedObjectUrl(MAKHAM_BASE + 'config.json'),
+      cachedObjectUrl(MAKHAM_BASE + 'dict.json')
+    ]);
     await thaiTts.init({
-      modelPath: MAKHAM_BASE + 'paradee_thai_int8.onnx',
-      configPath: MAKHAM_BASE + 'config.json',
-      dictPath: MAKHAM_BASE + 'dict.json',
+      modelPath: thaiModelUrl,
+      configPath: thaiConfigUrl,
+      dictPath: thaiDictUrl,
       backend: 'wasm',
       onProgress: p => {
         if (p && p.status === 'loading_config') status('Loading Thai pronunciation dictionary…');
@@ -134,9 +187,10 @@
         numThreads: 1
       }),
       phonemizeRuntime: new piper.PhonemizeWebRuntime({
-        basePath: PIPER_WASM_BASE
+        basePath: PIPER_WASM_BASE,
+        provider: new BrowserCacheFetchProvider()
       }),
-      voiceProvider: new piper.HuggingFaceVoiceProvider()
+      voiceProvider: new piper.HuggingFaceVoiceProvider({ provider: new BrowserCacheFetchProvider() })
     });
     const englishCheck = await englishTts.generate('Hello. This is a voice test.', ENGLISH_VOICE, 0);
     if (!englishCheck || !englishCheck.file || englishCheck.file.size < 44) {
@@ -451,6 +505,8 @@
     try { if (context && context.state !== 'closed') context.close(); } catch (_) {}
     try { if (englishTts) englishTts.destroy(); } catch (_) {}
     try { if (thaiTts && thaiTts.session && thaiTts.session.release) thaiTts.session.release(); } catch (_) {}
+    thaiModelObjectUrls.forEach(url => URL.revokeObjectURL(url));
+    thaiModelObjectUrls = [];
     processor = source = muteGain = context = null;
     asr = translate = thaiTts = englishTts = null;
     inferenceQueue = Promise.resolve();
