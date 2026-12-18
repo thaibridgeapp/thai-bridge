@@ -184,8 +184,8 @@ let peer=null, localStream=null, dataConnection=null, mediaCall=null, recognitio
 let active=false, ending=false, role="", roomId="", language="en";
 let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
-let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null;
-let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map();
+let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null, dataReconnectTimer=null;
+let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
 const MAX_CAPTIONS=45;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
@@ -264,8 +264,17 @@ function setupData(conn){
   }
  });
  conn.on("close",()=>{
+  if(dataConnection===conn)dataConnection=null;
   if(!ending&&callView.style.display==="block"){
-   finishCall(false,"The other person disconnected.");
+   callMessage("Interpreter data connection interrupted. The video call can continue.");
+   if(role==="guest"&&peer&&!dataReconnectTimer){
+    dataReconnectTimer=setTimeout(()=>{
+     dataReconnectTimer=null;
+     if(!ending&&peer&&(!dataConnection||!dataConnection.open)){
+      try{setupData(peer.connect(roomId));}catch{callMessage("Interpreter reconnect failed. Try turning the interpreter off and on.");}
+     }
+    },1200);
+   }
   }
  });
  conn.on("error",()=>{
@@ -397,7 +406,7 @@ function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 
 function makeCaptionId(){
  captionSequence++;
- return "cap-"+Date.now()+"-"+captionSequence;
+ return "cap-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)+"-"+captionSequence;
 }
 function renderCaption(entry){
  let node=captionEntries.get(entry.id);
@@ -443,7 +452,7 @@ function showLiveTranscript(text){liveTranscript.textContent=text?("Hearing: "+t
 function isDuplicateFinal(text){
  const key=text.toLocaleLowerCase().replace(/\\s+/g," ").trim();
  const now=Date.now();
- for(const [value,time] of recentFinals){if(now-time>3500)recentFinals.delete(value);}
+ for(const [value,time] of recentFinals){if(now-time>1800)recentFinals.delete(value);}
  if(recentFinals.has(key))return true;
  recentFinals.set(key,now);
  return false;
@@ -476,6 +485,9 @@ async function requestTranslation(text,from){
  return data.responseData.translatedText;
 }
 async function handleIncomingSpeech(message){
+ if(processedSpeechIds.has(message.id))return;
+ processedSpeechIds.add(message.id);
+ if(processedSpeechIds.size>250)processedSpeechIds.delete(processedSpeechIds.values().next().value);
  const from=message.from==="en"?"en":"th";
  const original=message.text.trim();
  if(!original)return;
@@ -496,13 +508,12 @@ function playTranslatedVoice(text,target){
   return;
  }
  try{
-  speechSynthesis.cancel();
   pauseRecognitionForTts();
   const utterance=new SpeechSynthesisUtterance(text);
   utterance.lang=target==="th"?"th-TH":"en-US";
   utterance.rate=1;
-  utterance.onend=resumeRecognitionAfterTts;
-  utterance.onerror=resumeRecognitionAfterTts;
+  utterance.onend=()=>{if(!speechSynthesis.pending&&!speechSynthesis.speaking)resumeRecognitionAfterTts();};
+  utterance.onerror=()=>{if(!speechSynthesis.pending&&!speechSynthesis.speaking)resumeRecognitionAfterTts();};
   speechSynthesis.speak(utterance);
   callMessage("Translated voice is playing on this device.");
  }catch{
@@ -548,6 +559,7 @@ function startTranslation(){
 function stopTranslation(){
  active=false;ttsSpeaking=false;recognitionPausedForTts=false;
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
+ if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
  if("speechSynthesis" in window)speechSynthesis.cancel();
  showLiveTranscript("");
@@ -559,6 +571,7 @@ function stopTranslation(){
 function cleanupResources(){
  active=false;ttsSpeaking=false;recognitionPausedForTts=false;
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
+ if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
  if("speechSynthesis" in window)speechSynthesis.cancel();
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
