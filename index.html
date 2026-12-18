@@ -102,15 +102,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
  <main class="setup-main">
   <h1>🌏 Thai Bridge Live</h1>
   <p class="subtitle">Talk naturally. Understand each other.</p>
-  <div class="panel">
-   <label for="language">Your spoken language</label>
-   <select id="language">
-    <option value="en">English</option>
-    <option value="th">Thai</option>
-   </select>
-   <p class="small">Choose the language you will speak during the call.</p>
-  </div>
-  <div class="panel">
+    <div class="panel">
    <b class="panel-title">Create a new call</b>
    <button class="action" id="createButton" onclick="createRoom()">Create room</button>
    <input id="invite" readonly placeholder="Your invitation link appears here">
@@ -157,10 +149,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
   <section class="translation-panel" aria-label="Live interpreter subtitles">
    <div class="translation-heading">
     <span>Two-way interpreter</span>
-    <div class="translation-actions">
-     <button class="primary" id="translationStart" onclick="startTranslation()">Interpreter ON</button>
-     <button id="translationStop" onclick="stopTranslation()" disabled>OFF</button>
-    </div>
+    <span id="interpreterState" class="small">Starts automatically after both participants connect</span>
    </div>
    <div id="liveTranscript" aria-live="polite"></div>
    <div id="captions" aria-live="polite">Conversation subtitles will appear here.</div>
@@ -187,7 +176,7 @@ let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
 let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null, dataReconnectTimer=null;
 let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
-const MAX_CAPTIONS=45;
+let translationQueue=Promise.resolve();
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -199,6 +188,18 @@ const remoteVideo=document.getElementById("remoteVideo");
 const connectionState=document.getElementById("connectionState");
 
 function status(message){statusText.textContent=message;}
+function detectPreferredLanguage(){
+ const langs=[...(navigator.languages||[]),navigator.language||""].map(x=>String(x).toLowerCase());
+ return langs.some(x=>x==="th"||x.startsWith("th-"))?"th":"en";
+}
+function detectTranscriptLanguage(text,fallback){
+ const thai=(text.match(/[\u0E00-\u0E7F]/g)||[]).length;
+ const latin=(text.match(/[A-Za-z]/g)||[]).length;
+ if(thai>0&&thai>=latin)return "th";
+ if(latin>0&&latin>thai)return "en";
+ return fallback;
+}
+function setInterpreterState(message){const el=document.getElementById("interpreterState");if(el)el.textContent=message;}
 function callMessage(message){callStatus.textContent=message;}
 function showCall(){
  setupView.style.display="none";
@@ -237,7 +238,8 @@ function setupPeer(){
    call.on("stream",stream=>{
     remoteVideo.srcObject=stream;
     setConnection("Connected");
-    callMessage("Call connected. Start live translation when ready.");
+    callMessage("Call connected. Starting interpreter automatically.");
+    maybeStartTranslation();
    });
    call.on("close",()=>{if(!ending)finishCall(false,"The other person ended the call.");});
    call.on("error",()=>{if(!ending)finishCall(false,"The video connection ended.");});
@@ -252,12 +254,12 @@ function setupPeer(){
 function setupData(conn){
  dataConnection=conn;
  conn.on("open",()=>{
-  if(!ending){setConnection("Connected");callMessage("Connected. Both people can start translation.");}
+  if(!ending){setConnection("Connected");callMessage("Connected. Starting interpreter automatically.");maybeStartTranslation();}
  });
  conn.on("data",async message=>{
   if(!message||typeof message!=="object")return;
   if(message.type==="speech"&&typeof message.text==="string"&&typeof message.id==="string"){
-   await handleIncomingSpeech(message);
+   translationQueue=translationQueue.then(()=>handleIncomingSpeech(message)).catch(()=>callMessage("Interpreter processing failed. The video call remains active."));
   }else if(message.type==="translation"&&typeof message.id==="string"&&typeof message.text==="string"){
    updateCaptionTranslation(message.id,message.text);
   }else if(message.type==="hangup"){
@@ -289,10 +291,9 @@ function invitationUrl(id){
 function resetCallUi(){
  localVideo.srcObject=null;remoteVideo.srcObject=null;
  document.getElementById("callInviteRow").classList.add("hidden");
- document.getElementById("translationStart").disabled=false;
- document.getElementById("translationStop").disabled=true;
  captions.replaceChildren();liveTranscript.textContent="";
  captionEntries.clear();captionHistory.clear();recentFinals.clear();
+ setInterpreterState("Starts automatically after both participants connect");
  setConnection("Call ended");
 }
 
@@ -300,7 +301,7 @@ async function createRoom(){
  const button=document.getElementById("createButton");
  button.disabled=true;
  try{
-  ending=false;role="host";language=document.getElementById("language").value;
+  ending=false;role="host";language=detectPreferredLanguage();
   status("Requesting camera and microphone...");
   await getMedia();
   status("Creating your room...");
@@ -328,7 +329,7 @@ async function joinRoom(){
    try{room=new URL(entered).searchParams.get("room")||"";}catch{room="";}
   }
   if(!room){status("Please enter a valid invitation link or room ID.");return;}
-  role="guest";language=document.getElementById("language").value;roomId=room;
+  role="guest";language=detectPreferredLanguage();roomId=room;
   status("Requesting camera and microphone...");
   await getMedia();
   status("Connecting to the room...");
@@ -344,7 +345,8 @@ async function joinRoom(){
   mediaCall.on("stream",stream=>{
    remoteVideo.srcObject=stream;
    setConnection("Connected");
-   callMessage("Call connected. Start live translation when ready.");
+   callMessage("Call connected. Starting interpreter automatically.");
+   maybeStartTranslation();
   });
   mediaCall.on("close",()=>{if(!ending)finishCall(false,"The other person ended the call.");});
   mediaCall.on("error",()=>{if(!ending)finishCall(false,"The video connection failed.");});
@@ -427,10 +429,6 @@ function renderCaption(entry){
  node.children[1].textContent=entry.original;
  node.children[2].textContent=entry.translation||"Translating…";
  node.children[2].classList.toggle("caption-pending",!entry.translation);
- while(captions.children.length>MAX_CAPTIONS){
-  const last=captions.lastElementChild;
-  if(last){captionEntries.delete(last.dataset.captionId);captionHistory.delete(last.dataset.captionId);last.remove();}
- }
 }
 function addCaption(id,speaker,from,original,translation=""){
  const entry=captionHistory.get(id);
@@ -452,7 +450,7 @@ function updateCaptionTranslation(id,translation){
 }
 function showLiveTranscript(text){liveTranscript.textContent=text?("Hearing: "+text):"";}
 function isDuplicateFinal(text){
- const key=text.toLocaleLowerCase().replace(/\\s+/g," ").trim();
+ const key=text.toLocaleLowerCase().replace(/\s+/g," ").trim();
  const now=Date.now();
  for(const [value,time] of recentFinals){if(now-time>1800)recentFinals.delete(value);}
  if(recentFinals.has(key))return true;
@@ -525,28 +523,27 @@ function playTranslatedVoice(text,target){
 }
 function startTranslation(){
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SpeechRecognition){callMessage("Speech recognition is not available in this browser. Try a supported Chrome or Safari version.");return;}
- if(!dataConnection||!dataConnection.open){callMessage("Wait until the other person joins before starting the interpreter.");return;}
- if(active)return;
+ if(!SpeechRecognition){callMessage("Speech recognition is not available in this browser. Video calling will continue.");setInterpreterState("Speech recognition unavailable");return;}
+ if(!dataConnection||!dataConnection.open||!remoteVideo.srcObject||!localStream||active)return;
  active=true;
- document.getElementById("translationStart").disabled=true;
- document.getElementById("translationStop").disabled=false;
+ setInterpreterState("Listening, initial language follows this device's language setting");
  recognition=new SpeechRecognition();
- recognition.lang=language==="en"?"en-US":"th-TH";
+ recognition.lang=language==="th"?"th-TH":"en-US";
  recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
  recognition.onresult=event=>{
   let interim="";
   for(let i=event.resultIndex;i<event.results.length;i++){
-   const result=event.results[i];
-   const phrase=(result[0]?.transcript||"").trim();
+   const result=event.results[i],phrase=(result[0]?.transcript||"").trim();
    if(!phrase)continue;
    if(result.isFinal){
     if(isDuplicateFinal(phrase))continue;
+    const detected=detectTranscriptLanguage(phrase,language);
+    language=detected;
     const id=makeCaptionId();
-    addCaption(id,"You",language,phrase);
+    addCaption(id,"You",detected,phrase);
     showLiveTranscript("");
-    if(dataConnection?.open)dataConnection.send({type:"speech",id,text:phrase,from:language});
-    else callMessage("Your speech was recognized, but the other person is disconnected.");
+    if(dataConnection?.open)dataConnection.send({type:"speech",id,text:phrase,from:detected});
+    else callMessage("Speech recognized, but the interpreter connection is interrupted.");
    }else interim+=phrase+" ";
   }
   if(interim)showLiveTranscript(interim.trim());
@@ -555,29 +552,27 @@ function startTranslation(){
   if(["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(event.error)){
    active=false;
    if(recognition){recognition.onend=null;try{recognition.abort();}catch{}recognition=null;}
-   document.getElementById("translationStart").disabled=false;
-   document.getElementById("translationStop").disabled=true;
-   callMessage("Speech recognition stopped: "+event.error+". Check Safari microphone and Siri permissions, then turn the interpreter on again.");
-  }else if(event.error==="network"){
-   callMessage("Speech recognition network error. Retrying when the browser service is ready.");
-  }else if(!["no-speech","aborted"].includes(event.error)){
-   callMessage("Speech recognition error: "+event.error+".");
-  }
+   setInterpreterState("Recognition stopped: "+event.error);
+   callMessage("Speech recognition stopped: "+event.error+". The video call remains active.");
+  }else if(event.error==="network")callMessage("Speech recognition network error. Retrying automatically.");
+  else if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+".");
  };
- recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(800);};
- try{recognition.start();callMessage("Interpreter is ON. Speak naturally.");}
- catch{active=false;document.getElementById("translationStart").disabled=false;document.getElementById("translationStop").disabled=true;callMessage("Could not start speech recognition. Check microphone permission and try again.");}
+ recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(900);};
+ try{recognition.start();callMessage("Interpreter started automatically. Initial recognition language: "+(language==="th"?"Thai":"English")+".");}
+ catch{active=false;setInterpreterState("Could not start recognition");callMessage("Could not start speech recognition. Check browser permission and support.");}
 }
+function maybeStartTranslation(){
+ if(ending||active||!dataConnection?.open||!remoteVideo.srcObject||!localStream)return;
+ startTranslation();
+}
+
 function stopTranslation(){
  active=false;ttsSpeaking=false;recognitionPausedForTts=false;
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
- if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
  if("speechSynthesis" in window)speechSynthesis.cancel();
  showLiveTranscript("");
- document.getElementById("translationStart").disabled=false;
- document.getElementById("translationStop").disabled=true;
- callMessage("Interpreter is OFF. Incoming subtitles can still be translated, but translated voice will not play.");
+ setInterpreterState("Interpreter stopped");
 }
 
 function cleanupResources(){
