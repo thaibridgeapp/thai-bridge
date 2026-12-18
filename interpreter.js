@@ -187,13 +187,13 @@
     const bytes = new Uint8Array(await blob.arrayBuffer());
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
     const total = Math.ceil(bytes.length / AUDIO_CHUNK_BYTES);
-    send('tb:audio-start', { id, total, mime: 'audio/wav' });
+    if (send('tb:audio-start', { id, total, mime: 'audio/wav' }) === false) throw new Error('PeerJS audio data connection is not open.');
     for (let index = 0; index < total; index++) {
       if (token !== generation || !running) return;
       const part = bytes.subarray(index * AUDIO_CHUNK_BYTES, Math.min(bytes.length, (index + 1) * AUDIO_CHUNK_BYTES));
       let binary = '';
       for (let i = 0; i < part.length; i++) binary += String.fromCharCode(part[i]);
-      send('tb:audio-chunk', { id, index, data: btoa(binary) });
+      if (send('tb:audio-chunk', { id, index, data: btoa(binary) }) === false) throw new Error('PeerJS audio transfer was interrupted.');
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     if (token === generation && running) send('tb:audio-end', { id });
