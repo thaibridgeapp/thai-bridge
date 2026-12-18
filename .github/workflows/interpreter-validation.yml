@@ -68,6 +68,6 @@ jobs:
           grep -q 'new AudioContextClass' interpreter.js
           grep -q 'piper-tts-worker.js' interpreter.js
           grep -q '@realtimex/piper-tts-web' piper-tts-worker.js
-          grep -q 'new piper.TtsSession' piper-tts-worker.js
-          grep -q 'activeSession.predict' piper-tts-worker.js
+          grep -q 'TtsSession.create' piper-tts-worker.js
+          grep -q 'active.predict' piper-tts-worker.js
           grep -q 'en_US-ljspeech-medium' piper-tts-worker.js
