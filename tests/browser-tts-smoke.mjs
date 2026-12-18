@@ -276,11 +276,13 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
         await context.close();
       }
     }
-    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'English Whisper recognition');
+    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe', return_language: true }), 120000, 'English Whisper recognition');
     assert(!!String(englishAsr.text || '').trim() && !/[\u0E00-\u0E7F]/.test(String(englishAsr.text || '')),
       'Whisper recognized generated English speech as English');
-    const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'Thai Whisper recognition');
-    assert(/[\u0E00-\u0E7F]/.test(String(thaiAsr.text || '')),
+    const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe', return_language: true }), 120000, 'Thai Whisper recognition');
+    say('Whisper Thai transcript and language: ' + JSON.stringify(thaiAsr));
+    const thaiDetectedLanguage = thaiAsr.chunks && thaiAsr.chunks[0] && thaiAsr.chunks[0].language;
+    assert((thaiDetectedLanguage === 'thai' || thaiDetectedLanguage === 'th') && /[\u0E00-\u0E7F]/.test(String(thaiAsr.text || '')),
       'Whisper recognized generated Thai speech as Thai');
 
     say('M2M100: loading the actual bidirectional translation model');
