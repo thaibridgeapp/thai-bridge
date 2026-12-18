@@ -80,7 +80,7 @@ const $=id=>document.getElementById(id);
 const state={asr:null,mt:null,tts:null,voices:[],recorder:null,chunks:[],recordLang:null,wasmReady:false};
 const CACHE_PREFIX='tb-offline-runtime-v1';
 function set(id,msg,cls=''){const el=$(id);el.textContent=msg;el.className='status '+cls;}
-function progress(id,p){$(id).value=Math.max(0,Math.min(100,p||0));}
+function progress(id,p){$(id).value=Math.max(0,Math.min(100,p||0));}\nfunction bytes(n){if(!Number.isFinite(n))return 'size unknown';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(1)+' '+u[i];}
 function online(){return navigator.onLine;}
 function seconds(t){return ((performance.now()-t)/1000).toFixed(2)+' s';}
 function updateNet(){set('net',online()?'Internet connection: online':'Internet connection: offline',online()?'':'ok');}
@@ -99,7 +99,7 @@ async function transformers(){
 async function makePipeline(task,model,opts,statusId,progressId){
  const lib=await transformers();
  return await lib.pipeline(task,model,{...opts,progress_callback:p=>{
-  if(p.status==='progress'&&p.total)progress(progressId,p.progress||p.loaded/p.total*100);
+  if(p.status==='progress'&&p.total){progress(progressId,p.progress||p.loaded/p.total*100);set(statusId,'Downloading '+(p.file||'model file')+': '+bytes(p.loaded)+' / '+bytes(p.total)+' ('+Math.round(p.progress||p.loaded/p.total*100)+'%)');}
   if(p.status==='download')set(statusId,'Downloading '+(p.file||'model file')+' '+(p.progress?Math.round(p.progress)+'%':'')); 
   if(p.status==='initiate')set(statusId,'Starting download: '+(p.file||'model file'));
   if(p.status==='done')set(statusId,'File downloaded: '+(p.file||'model file'));
@@ -185,7 +185,7 @@ async function say(lang){
  set(id,'Downloading or loading selected Piper voice, then generating speech…');
  try{
   const t=performance.now();
-  await state.tts.download(voice,p=>{if(p.total)progress('pTts',p.loaded/p.total*100);set(id,'Downloading voice '+voice+': '+(p.total?Math.round(p.loaded/p.total*100)+'%':p.loaded+' bytes'));});
+  await state.tts.download(voice,p=>{if(p.total)progress('pTts',p.loaded/p.total*100);set(id,'Downloading voice '+voice+': '+bytes(p.loaded)+(p.total?' / '+bytes(p.total)+' ('+Math.round(p.loaded/p.total*100)+'%)':''));});
   const wav=await state.tts.predict({text,voiceId:voice});
   const audio=$('audio');audio.src=URL.createObjectURL(wav);await audio.play();
   set(id,'INFERENCE SUCCEEDED. Piper generated a new audio waveform. '+seconds(t)+' total time. Voice: '+voice,'ok');
