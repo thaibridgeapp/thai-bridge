@@ -80,7 +80,8 @@ const $=id=>document.getElementById(id);
 const state={asr:null,mt:null,tts:null,voices:[],recorder:null,chunks:[],recordLang:null,wasmReady:false};
 const CACHE_PREFIX='tb-offline-runtime-v1';
 function set(id,msg,cls=''){const el=$(id);el.textContent=msg;el.className='status '+cls;}
-function progress(id,p){$(id).value=Math.max(0,Math.min(100,p||0));}\nfunction bytes(n){if(!Number.isFinite(n))return 'size unknown';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(1)+' '+u[i];}
+function progress(id,p){$(id).value=Math.max(0,Math.min(100,p||0));}
+function bytes(n){if(!Number.isFinite(n))return 'size unknown';const u=['B','KB','MB','GB'];let i=0;while(n>=1024&&i<u.length-1){n/=1024;i++;}return n.toFixed(1)+' '+u[i];}
 function online(){return navigator.onLine;}
 function seconds(t){return ((performance.now()-t)/1000).toFixed(2)+' s';}
 function updateNet(){set('net',online()?'Internet connection: online':'Internet connection: offline',online()?'':'ok');}
