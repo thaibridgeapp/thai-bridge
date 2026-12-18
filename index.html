@@ -61,7 +61,6 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 
  .control{height:51px;width:60px}
  .control.end{width:74px}
- #captions{font-size:12px}
 }
 @media(min-width:700px){
  #callView{padding-left:24px;padding-right:24px}
@@ -148,34 +147,19 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 </section>
 
 <script>
-let peer=null, localStream=null, dataConnection=null, mediaCall=null, recognition=null;
-let active=false, ending=false, role="", roomId="", language="en";
+let peer=null, localStream=null, dataConnection=null, mediaCall=null;
+let ending=false, role="", roomId="";
 let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
-let recognitionRestartTimer=null, dataReconnectTimer=null;
-let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
-let translationQueue=Promise.resolve(), translationCooldownUntil=0, isSpeakingTranslation=false;
+let dataReconnectTimer=null;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
-const callStatus=document.getElementById("callStatus");
 const localVideo=document.getElementById("localVideo");
 const remoteVideo=document.getElementById("remoteVideo");
 const connectionState=document.getElementById("connectionState");
 
 function status(message){statusText.textContent=message;}
-function detectPreferredLanguage(){
- const langs=[...(navigator.languages||[]),navigator.language||""].map(x=>String(x).toLowerCase());
- return langs.some(x=>x==="th"||x.startsWith("th-"))?"th":"en";
-}
-function detectTranscriptLanguage(text,fallback){
- const thai=(text.match(/[\u0E00-\u0E7F]/g)||[]).length;
- const latin=(text.match(/[A-Za-z]/g)||[]).length;
- if(thai>0&&thai>=latin)return "th";
- if(latin>0&&latin>thai)return "en";
- return fallback;
-}
-function setInterpreterState(message){console.debug("[Thai Bridge interpreter]",message);}
 function callMessage(message){console.debug("[Thai Bridge]",message);}
 function showCall(){
  setupView.style.display="none";
@@ -226,7 +210,7 @@ function setupPeer(requestedId=null){
     mediaCall=call;
     call.on("stream",stream=>{
      remoteVideo.srcObject=stream;setConnection("Connected");
-     callMessage("Call connected. Starting interpreter automatically.");maybeStartTranslation();
+     callMessage("Call connected.");
     });
     call.on("close",()=>{if(!ending)finishCall(false,"The other person ended the call.");});
     call.on("error",err=>{
@@ -246,25 +230,23 @@ function setupPeer(requestedId=null){
 function setupData(conn){
  dataConnection=conn;
  conn.on("open",()=>{
-  if(!ending){setConnection("Connected");callMessage("Connected. Starting interpreter automatically.");maybeStartTranslation();}
+  if(!ending){setConnection("Connected");callMessage("Connected.");}
  });
  conn.on("data",async message=>{
   if(!message||typeof message!=="object")return;
-  if(message.type==="speech"&&typeof message.text==="string"&&typeof message.id==="string"){
-   translationQueue=translationQueue.then(()=>handleIncomingSpeech(message)).catch(()=>callMessage("Interpreter processing failed. The video call remains active."));
-  }else if(message.type==="hangup"){
+  if(message.type==="hangup"){
    finishCall(false,"The other person ended the call.");
   }
  });
  conn.on("close",()=>{
   if(dataConnection===conn)dataConnection=null;
   if(!ending&&callView.style.display==="block"){
-   callMessage("Interpreter data connection interrupted. The video call can continue.");
+   callMessage("Data connection interrupted. The video call can continue.");
    if(role==="guest"&&peer&&!dataReconnectTimer){
     dataReconnectTimer=setTimeout(()=>{
      dataReconnectTimer=null;
      if(!ending&&peer&&(!dataConnection||!dataConnection.open)){
-      try{setupData(peer.connect(roomId));}catch{callMessage("Interpreter connection could not be restored.");}
+      try{setupData(peer.connect(roomId));}catch{callMessage("Connection could not be restored.");}
      }
     },1200);
    }
@@ -284,8 +266,6 @@ function invitationUrl(id){
 function resetCallUi(){
  localVideo.srcObject=null;remoteVideo.srcObject=null;
  document.getElementById("callInviteRow").classList.add("hidden");
- recentFinals.clear();
- setInterpreterState("Starts automatically after both participants connect");
  setConnection("Call ended");
 }
 
@@ -293,7 +273,7 @@ async function createRoom(){
  const button=document.getElementById("createButton");
  button.disabled=true;
  try{
-  ending=false;role="host";language=detectPreferredLanguage();
+  ending=false;role="host";
   status("Requesting camera and microphone...");
   await getMedia();
   status("Creating your room...");
@@ -324,7 +304,7 @@ async function joinRoom(){
    status("That invitation link or room ID is invalid. Please check it and try again.");
    return;
   }
-  role="guest";language=detectPreferredLanguage();roomId=room;
+  role="guest";roomId=room;
   status("Requesting camera and microphone...");
   await getMedia();
   status("Connecting to the room...");
@@ -346,8 +326,7 @@ async function joinRoom(){
   mediaCall.on("stream",stream=>{
    remoteVideo.srcObject=stream;
    setConnection("Connected");
-   callMessage("Call connected. Starting interpreter automatically.");
-   maybeStartTranslation();
+   callMessage("Call connected.");
   });
   mediaCall.on("close",()=>{if(!ending)finishCall(false,"The other person ended the call.");});
   mediaCall.on("error",()=>{if(!ending)finishCall(false,"The video connection failed.");});
@@ -408,156 +387,8 @@ function updateCameraTools(){
 }
 function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 
-function makeCaptionId(){
- captionSequence++;
- return "cap-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)+"-"+captionSequence;
-}
-function isDuplicateFinal(text){
- const key=text.toLocaleLowerCase().replace(/\s+/g," ").trim();
- const now=Date.now();
- for(const [value,time] of recentFinals){if(now-time>1800)recentFinals.delete(value);}
- if(recentFinals.has(key))return true;
- recentFinals.set(key,now);
- return false;
-}
-function restartRecognition(delay=500){
- if(!active||ending||!recognition||isSpeakingTranslation)return;
- if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);
- recognitionRestartTimer=setTimeout(()=>{
-  if(!active||ending||!recognition||isSpeakingTranslation)return;
-  try{recognition.start();}catch{}
- },delay);
-}
-async function requestTranslation(text,from){
- if(Date.now()<translationCooldownUntil)throw new Error("MyMemory is cooling down after a quota or rate limit response.");
- const source=from==="en"?"en":"th";
- const target=source==="en"?"th":"en";
- const url="https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+source+"|"+target;
- let lastError;
- for(let attempt=0;attempt<2;attempt++){
-  try{
-   const controller=new AbortController();
-   const timeout=setTimeout(()=>controller.abort(),10000);
-   let response;
-   try{response=await fetch(url,{signal:controller.signal});}finally{clearTimeout(timeout);}
-   if(response.status===429||response.status===456){
-    translationCooldownUntil=Date.now()+15*60*1000;
-    throw new Error("MyMemory quota or rate limit reached. Provider paused for 15 minutes.");
-   }
-   if(!response.ok)throw new Error("Translation service returned HTTP "+response.status);
-   const data=await response.json();
-   if(Number(data.responseStatus)!==200||!data.responseData?.translatedText){
-    const detail=String(data.responseDetails||"");
-    if(/quota|limit|too many/i.test(detail))translationCooldownUntil=Date.now()+15*60*1000;
-    throw new Error(detail||"Translation service could not translate this sentence.");
-   }
-   const translated=String(data.responseData.translatedText).trim();
-   if(!translated)throw new Error("Translation provider returned an empty result.");
-   return translated;
-  }catch(error){
-   lastError=error.name==="AbortError"?new Error("Translation request timed out."):error;
-   if(attempt===0&&Date.now()>=translationCooldownUntil)await new Promise(resolve=>setTimeout(resolve,600));
-  }
- }
- throw lastError||new Error("Translation unavailable.");
-}
-function speakTranslation(text,targetLanguage){
- return new Promise(resolve=>{
-  if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){
-   console.warn("[Thai Bridge] Speech playback is unavailable in this browser.");resolve(false);return;
-  }
-  const synth=window.speechSynthesis;
-  const utterance=new SpeechSynthesisUtterance(text);
-  utterance.lang=targetLanguage==="th"?"th-TH":"en-US";
-  utterance.rate=0.96;utterance.pitch=1;
-  const voices=synth.getVoices();
-  const voice=voices.find(v=>v.lang.toLowerCase()===utterance.lang.toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(targetLanguage+"-"));
-  if(voice)utterance.voice=voice;
-  let finished=false;
-  const finish=ok=>{if(finished)return;finished=true;isSpeakingTranslation=false;if(active&&!ending)restartRecognition(650);resolve(ok);};
-  utterance.onend=()=>finish(true);utterance.onerror=()=>finish(false);
-  isSpeakingTranslation=true;
-  if(recognition){try{recognition.stop();}catch{}}
-  try{synth.speak(utterance);}catch(error){console.warn("[Thai Bridge] Speech playback failed",error);finish(false);}
- });
-}
-async function handleIncomingSpeech(message){
- if(processedSpeechIds.has(message.id))return;
- processedSpeechIds.add(message.id);
- if(processedSpeechIds.size>250)processedSpeechIds.delete(processedSpeechIds.values().next().value);
- const from=message.from==="en"?"en":"th",target=from==="en"?"th":"en";
- const original=message.text.trim();if(!original)return;
- try{
-  const translated=await requestTranslation(original,from);
-  console.debug("[Thai Bridge] Translation ready. Speaking",target==="th"?"Thai":"English");
-  await speakTranslation(translated,target);
- }catch(error){console.warn("[Thai Bridge] Translation or speech failed",error.message);}
-}
-function startTranslation(){
- const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SpeechRecognition){callMessage("Speech recognition is not available in this browser. Video calling will continue.");setInterpreterState("Speech recognition unavailable");return;}
- if(!dataConnection||!dataConnection.open||!remoteVideo.srcObject||!localStream||active)return;
- active=true;
- setInterpreterState("Listening, initial language follows this device's language setting");
- recognition=new SpeechRecognition();
- recognition.lang=language==="th"?"th-TH":"en-US";
- recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
- recognition.onresult=event=>{
-  let interim="";
-  for(let i=event.resultIndex;i<event.results.length;i++){
-   const result=event.results[i],phrase=(result[0]?.transcript||"").trim();
-   if(!phrase)continue;
-   if(result.isFinal){
-    if(isDuplicateFinal(phrase))continue;
-    const detected=detectTranscriptLanguage(phrase,language);
-    const languageChanged=detected!==language;
-    language=detected;
-    if(languageChanged&&recognition){
-     recognition.lang=language==="th"?"th-TH":"en-US";
-     try{recognition.stop();}catch{}
-    }
-    const id=makeCaptionId();
-    if(dataConnection?.open)dataConnection.send({type:"speech",id,text:phrase,from:detected});
-    else callMessage("Speech recognized, but the interpreter connection is interrupted.");
-   }else interim+=phrase+" ";
-  }
- };
- recognition.onerror=event=>{
-  if(["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(event.error)){
-   active=false;
-   if(recognition){recognition.onend=null;try{recognition.abort();}catch{}recognition=null;}
-   setInterpreterState("Recognition stopped: "+event.error);
-   callMessage("Speech recognition stopped: "+event.error+". The video call remains active.");
-  }else if(event.error==="network")callMessage("Speech recognition network error. Retrying automatically.");
-  else if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+".");
- };
- recognition.onend=()=>{if(active&&!ending&&!isSpeakingTranslation)restartRecognition(900);};
- try{recognition.start();callMessage("Interpreter started automatically. Initial recognition language: "+(language==="th"?"Thai":"English")+".");}
- catch{active=false;setInterpreterState("Could not start recognition");callMessage("Could not start speech recognition. Check browser permission and support.");}
-}
-function maybeStartTranslation(){
- if(ending||active||!dataConnection?.open||!remoteVideo.srcObject||!localStream)return;
- startTranslation();
-}
-
-function stopTranslation(){
- active=false;
- isSpeakingTranslation=false;
- if("speechSynthesis" in window)window.speechSynthesis.cancel();
- if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
- if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
-
- setInterpreterState("Interpreter stopped");
-}
-
 function cleanupResources(){
- active=false;
- isSpeakingTranslation=false;
- if("speechSynthesis" in window)window.speechSynthesis.cancel();
- if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
- if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
-
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
  if(dataConnection){const conn=dataConnection;dataConnection=null;try{conn.close();}catch{}}
  if(peer){const currentPeer=peer;peer=null;try{currentPeer.destroy();}catch{}}
