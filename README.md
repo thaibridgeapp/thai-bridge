@@ -34,7 +34,7 @@ The models are downloaded on first use and cached where browser storage permits.
 
 ## Verification
 
-On a compatible device, startup self-tests load both voice engines, synthesize short English and Thai samples, run Whisper against those generated samples, and test both translation directions. GitHub Actions also launches Chromium and downloads the actual English and Thai TTS models, generates WAV files, validates their RIFF headers, decodes them with the browser audio decoder and tests playback. These are TTS/model smoke tests, not a substitute for testing natural human microphone speech. Two-device PeerJS audio transfer, both-way call operation and mobile browser compatibility still require real browser/device tests.
+On a compatible device, startup self-tests load both voice engines, synthesize short English and Thai samples, run Whisper against those generated samples, and test both translation directions. GitHub Actions launches Chromium and downloads the actual English and Thai TTS, Whisper Tiny and M2M100 q8 models. It generates both voices, recognizes the generated English and Thai speech, tests both translation directions, sends both WAV files in opposite directions over two real PeerJS data connections, rebuilds them and tests Web Audio playback. These are model and transport smoke tests using generated speech, not a substitute for testing natural human microphone speech. Live video calls, actual microphone speech on two devices and mobile browser compatibility still require real browser/device tests.
 
 ## Attribution
 
