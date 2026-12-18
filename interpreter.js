@@ -231,7 +231,7 @@
       }
     });
     if (token !== generation) return;
-    const thaiCheck = await thaiTts.synthesize('สวัสดีค่ะ');
+    const thaiCheck = await thaiTts.synthesize('สวัสดีค่ะ คุณสบายดีไหมคะ วันนี้ฉันอยากคุยกับคุณเป็นภาษาไทย');
     if (token !== generation) return;
     if (!thaiCheck.blob || thaiCheck.blob.size < 44) {
       throw new Error('Thai TTS model loaded but did not generate a valid WAV file.');
@@ -557,7 +557,7 @@
       if (token !== generation) return;
       status('Testing English and Thai speech recognition locally…');
       const thaiAsrCheck = await asr(resample(ttsChecks.thaiCheck.audio, ttsChecks.thaiCheck.sampleRate, 16000), {
-        sampling_rate: 16000, task: 'transcribe'
+        sampling_rate: 16000, task: 'transcribe', language: 'thai'
       });
       if (!/[\u0E00-\u0E7F]/.test(String(thaiAsrCheck && thaiAsrCheck.text || ''))) {
         throw new Error('The Thai speech recognition self-test did not return Thai text.');
