@@ -266,7 +266,10 @@
   function receive(message) {
     if (!message || typeof message !== 'object') return;
     if (message.type === 'tb:translated-text') speakTranslated(message);
-    if (message.type === 'tb:playback') remotePlayback = !!message.active;
+    if (message.type === 'tb:playback') {
+      remotePlayback = !!message.active;
+      if (remotePlayback) { utteranceParts = []; utteranceSamples = 0; silenceSamples = 0; }
+    }
   }
 
   function stop() {
