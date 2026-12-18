@@ -1,25 +1,34 @@
 /* Thai Bridge local interpreter.
- * ASR and translation run in the browser. The receiving device speaks the
- * translated text with its installed OS voice. No speech or translation API.
+ * Speech recognition, translation and TTS run on each participant's device.
+ * Only generated WAV audio is sent through the existing PeerJS data connection.
  */
 (function () {
   'use strict';
 
   const ASR_MODEL = 'Xenova/whisper-tiny';
   const MT_MODEL = 'Xenova/m2m100_418M';
-  const RUNTIME_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
+  const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
+  const MAKHAM_BASE = 'https://cdn.jsdelivr.net/gh/wannaphong/MakHamTTS@237958fb966f46caecd1de423a366be6903e60eb/webdemo/';
+  const ORT_SCRIPT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
+  const PIPER_MODULE = 'https://esm.sh/piper-tts-web@1.1.2';
+  const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
+  const ENGLISH_VOICE = 'en_US-ljspeech-medium';
   const MIN_MEMORY_GB = 8;
-  const MIN_FREE_STORAGE_BYTES = 1.2 * 1024 * 1024 * 1024;
+  const MIN_FREE_STORAGE_BYTES = 1.5 * 1024 * 1024 * 1024;
   const SILENCE_MS = 850;
   const MAX_UTTERANCE_MS = 10000;
   const MIN_UTTERANCE_MS = 550;
   const VAD_THRESHOLD = 0.012;
+  const AUDIO_CHUNK_BYTES = 16 * 1024;
 
   let running = false;
   let starting = false;
   let generation = 0;
   let asr = null;
   let translate = null;
+  let thaiTts = null;
+  let englishTts = null;
   let context = null;
   let processor = null;
   let source = null;
@@ -34,9 +43,11 @@
   let lastSentText = '';
   let lastSentAt = 0;
   let inferenceQueue = Promise.resolve();
-  let voices = [];
-  let pendingMessages = [];
-  let playbackId = 0;
+  let audioTransfers = new Map();
+  let pendingAudio = [];
+  let audioQueue = [];
+  let currentAudio = null;
+  let currentAudioUrl = null;
 
   function status(message) {
     if (typeof report === 'function') report(message);
@@ -48,73 +59,91 @@
   }
 
   function canRunLargeTranslationModel() {
-    if (isIOS()) return { ok: false, reason: 'iPhone and iPad Safari are not enabled for the current offline translation model. Its quantized decoder alone is about 860 MB, before the encoder, tokenizer and runtime memory, which risks Safari tab termination. Video calling remains available.' };
+    if (isIOS()) {
+      return { ok: false, reason: 'iPhone and iPad Safari are not enabled for the current offline translation model. Its quantized decoder alone is about 860 MB, before the encoder and runtime memory. This risks Safari tab termination. Video calling remains available.' };
+    }
     const memory = Number(navigator.deviceMemory || 0);
     if (!memory && /Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg/i.test(navigator.userAgent)) {
-      return { ok: false, reason: 'This Safari browser does not report available device memory. The selected translation model has an approximately 860 MB decoder file before other model files and runtime memory, so automatic loading is blocked to avoid freezing or closing the browser. Try a supported desktop Chrome device with at least 8 GB reported memory.' };
+      return { ok: false, reason: 'This Safari browser does not report available device memory. The selected translation model has an approximately 860 MB decoder before other model files and runtime memory. Automatic loading is blocked to avoid freezing the browser. Try desktop Chrome with at least 8 GB reported memory.' };
     }
     if (memory && memory < MIN_MEMORY_GB) {
       return { ok: false, reason: 'This device reports ' + memory + ' GB of memory. The current bidirectional offline translation model needs a device with at least 8 GB reported memory. Video calling remains available.' };
     }
     if (!window.WebAssembly || !(window.AudioContext || window.webkitAudioContext)) {
-      return { ok: false, reason: 'This browser is missing required local AI runtime or audio features.' };
+      return { ok: false, reason: 'This browser is missing WebAssembly or the Web Audio API required for local AI.' };
     }
     return { ok: true };
   }
 
-  async function loadVoices() {
-    if (!('speechSynthesis' in window) || !('SpeechSynthesisUtterance' in window)) {
-      throw new Error('This browser does not provide device speech generation.');
-    }
-    const synth = window.speechSynthesis;
-    voices = synth.getVoices();
-    if (!voices.length) {
-      await new Promise(resolve => {
-        let done = false;
-        const finish = () => { if (!done) { done = true; resolve(); } };
-        synth.addEventListener('voiceschanged', finish, { once: true });
-        setTimeout(finish, 1800);
-      });
-      voices = synth.getVoices();
-    }
-    const en = voices.find(v => /^en([-_]|$)/i.test(v.lang));
-    const th = voices.find(v => /^th([-_]|$)/i.test(v.lang));
-    if (!en || !th) {
-      throw new Error('A device voice is missing. English voice: ' + (en ? 'available' : 'not found') + '. Thai voice: ' + (th ? 'available' : 'not found') + '. Install the missing language voice in device settings, then rejoin the call.');
-    }
-    return { en, th };
+  function loadScript(url) {
+    return new Promise((resolve, reject) => {
+      if (window.ort) return resolve();
+      const existing = document.querySelector('script[data-tb-ort="1"]');
+      if (existing) {
+        existing.addEventListener('load', resolve, { once: true });
+        existing.addEventListener('error', () => reject(new Error('Could not load ONNX Runtime Web.')), { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = url;
+      script.async = true;
+      script.dataset.tbOrt = '1';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Could not load ONNX Runtime Web from the public CDN.'));
+      document.head.appendChild(script);
+    });
   }
 
   function send(type, payload) {
-    if (typeof sendMessage === 'function') sendMessage({ type, ...(payload || {}) });
+    if (typeof sendMessage === 'function') {
+      try { return sendMessage({ type, ...(payload || {}) }); }
+      catch (error) { status('Peer audio message failed: ' + (error && error.message || error)); }
+    }
+    return false;
   }
 
-  function speakTranslated(message) {
-    if (!message || typeof message.text !== 'string' || message.text.length > 1200) return;
-    if (!running) { pendingMessages.push(message); if (pendingMessages.length > 5) pendingMessages.shift(); return; }
-    const text = message.text.trim();
-    if (!text) return;
-    const lang = message.lang === 'th' ? 'th' : 'en';
-    const voice = voices.find(v => lang === 'th' ? /^th([-_]|$)/i.test(v.lang) : /^en([-_]|$)/i.test(v.lang));
-    if (!voice) {
-      status('Translated text arrived, but the receiving device has no ' + (lang === 'th' ? 'Thai' : 'English') + ' speech voice.');
-      return;
+  async function initializeTts(token) {
+    status('Loading Thai TTS runtime and 8.46 MB Apache-2.0 voice model…');
+    await loadScript(ORT_SCRIPT);
+    if (token !== generation) return;
+
+    const { ParadeeTTS } = await import(MAKHAM_BASE + 'tts.js');
+    thaiTts = new ParadeeTTS();
+    await thaiTts.init({
+      modelPath: MAKHAM_BASE + 'paradee_thai_int8.onnx',
+      configPath: MAKHAM_BASE + 'config.json',
+      dictPath: MAKHAM_BASE + 'dict.json',
+      backend: 'wasm',
+      onProgress: p => {
+        if (p && p.status === 'loading_config') status('Loading Thai pronunciation dictionary…');
+        if (p && p.status === 'loading_model') status('Loading Thai ONNX voice model…');
+      }
+    });
+    if (token !== generation) return;
+    const thaiCheck = await thaiTts.synthesize('สวัสดีค่ะ');
+    if (!thaiCheck.blob || thaiCheck.blob.size < 44) {
+      throw new Error('Thai TTS model loaded but did not generate a valid WAV file.');
     }
-    window.speechSynthesis.cancel();
-    speaking = true;
-    send('tb:playback', { active: true });
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = lang === 'th' ? 'th-TH' : 'en-US';
-    utterance.voice = voice;
-    utterance.rate = 1;
-    utterance.pitch = 1;
-    const finish = () => {
-      speaking = false;
-      send('tb:playback', { active: false });
-    };
-    utterance.onend = finish;
-    utterance.onerror = finish;
-    window.speechSynthesis.speak(utterance);
+
+    status('Loading English Piper TTS runtime and public-domain voice…');
+    const piper = await import(PIPER_MODULE);
+    if (token !== generation) return;
+    englishTts = new piper.PiperWebEngine({
+      onnxRuntime: new piper.OnnxWebRuntime({
+        basePath: PIPER_ONNX_BASE,
+        numThreads: 1
+      }),
+      phonemizeRuntime: new piper.PhonemizeWebRuntime({
+        basePath: PIPER_WASM_BASE
+      }),
+      voiceProvider: new piper.HuggingFaceVoiceProvider()
+    });
+    const englishCheck = await englishTts.generate('Hello. This is a voice test.', ENGLISH_VOICE, 0);
+    if (!englishCheck || !englishCheck.file || englishCheck.file.size < 44) {
+      throw new Error('English Piper loaded but did not generate a valid WAV file.');
+    }
+    if (token !== generation) return;
+    status('Thai and English local voice generation tests passed.');
   }
 
   function detectLanguage(text) {
@@ -134,6 +163,114 @@
       output[i] = input[left] * (1 - frac) + input[right] * frac;
     }
     return output;
+  }
+
+  async function synthesizeAndSend(text, targetLang, token) {
+    status('Generating ' + (targetLang === 'th' ? 'Thai' : 'English') + ' speech locally…');
+    let blob;
+    if (targetLang === 'th') {
+      const result = await thaiTts.synthesize(text, { speed: 1.0 });
+      blob = result.blob;
+    } else {
+      const result = await englishTts.generate(text, ENGLISH_VOICE, 0);
+      blob = result.file;
+    }
+    if (token !== generation || !running) return;
+    if (!(blob instanceof Blob) || blob.size < 44 || blob.size > 3 * 1024 * 1024) {
+      throw new Error('TTS returned an invalid or unexpectedly large WAV audio file.');
+    }
+    await sendAudioBlob(blob, token);
+    if (token === generation && running) status('Interpreter ready. Translated audio sent to the other participant.');
+  }
+
+  async function sendAudioBlob(blob, token) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+    const total = Math.ceil(bytes.length / AUDIO_CHUNK_BYTES);
+    send('tb:audio-start', { id, total, mime: 'audio/wav' });
+    for (let index = 0; index < total; index++) {
+      if (token !== generation || !running) return;
+      const part = bytes.subarray(index * AUDIO_CHUNK_BYTES, Math.min(bytes.length, (index + 1) * AUDIO_CHUNK_BYTES));
+      let binary = '';
+      for (let i = 0; i < part.length; i++) binary += String.fromCharCode(part[i]);
+      send('tb:audio-chunk', { id, index, data: btoa(binary) });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (token === generation && running) send('tb:audio-end', { id });
+  }
+
+  function queueAudio(blob) {
+    if (!(blob instanceof Blob) || blob.size < 44) return;
+    if (!running) {
+      pendingAudio.push(blob);
+      if (pendingAudio.length > 5) pendingAudio.shift();
+      return;
+    }
+    audioQueue.push(blob);
+    if (audioQueue.length > 5) audioQueue.shift();
+    playNextAudio();
+  }
+
+  function playNextAudio() {
+    if (!running || speaking || remotePlayback || !audioQueue.length) return;
+    const blob = audioQueue.shift();
+    const url = URL.createObjectURL(blob);
+    const player = new Audio(url);
+    let finished = false;
+    currentAudio = player;
+    currentAudioUrl = url;
+    speaking = true;
+    send('tb:playback', { active: true });
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      speaking = false;
+      if (currentAudio === player) currentAudio = null;
+      if (currentAudioUrl === url) currentAudioUrl = null;
+      URL.revokeObjectURL(url);
+      send('tb:playback', { active: false });
+      playNextAudio();
+    };
+    player.onended = finish;
+    player.onerror = () => {
+      status('The receiving browser could not play the translated WAV audio.');
+      finish();
+    };
+    player.play().catch(error => {
+      status('Translated audio playback was blocked by the browser: ' + (error && error.message || error));
+      finish();
+    });
+  }
+
+  function receiveAudioMessage(message) {
+    if (message.type === 'tb:audio-start') {
+      if (!message.id || !Number.isInteger(message.total) || message.total < 1 || message.total > 500) return;
+      audioTransfers.set(message.id, { total: message.total, mime: message.mime || 'audio/wav', chunks: new Array(message.total), received: 0 });
+      return;
+    }
+    const transfer = audioTransfers.get(message.id);
+    if (!transfer) return;
+    if (message.type === 'tb:audio-chunk') {
+      if (!Number.isInteger(message.index) || message.index < 0 || message.index >= transfer.total || typeof message.data !== 'string') return;
+      if (!transfer.chunks[message.index]) transfer.received++;
+      transfer.chunks[message.index] = message.data;
+      return;
+    }
+    if (message.type === 'tb:audio-end') {
+      audioTransfers.delete(message.id);
+      if (transfer.received !== transfer.total || transfer.chunks.some(chunk => !chunk)) {
+        status('A translated audio transfer was incomplete and has been discarded.');
+        return;
+      }
+      try {
+        const binary = atob(transfer.chunks.join(''));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        queueAudio(new Blob([bytes], { type: transfer.mime }));
+      } catch (error) {
+        status('Could not rebuild received audio: ' + (error && error.message || error));
+      }
+    }
   }
 
   function enqueueUtterance(samples) {
@@ -165,10 +302,9 @@
       const translated = String(resultTranslation && resultTranslation[0] &&
         (resultTranslation[0].translation_text || resultTranslation[0].generated_text) || '').trim();
       if (!translated) throw new Error('The translation model returned an empty result.');
-      send('tb:translated-text', { text: translated, lang: targetLang, id: now });
-      status('Interpreter ready. Last speech translated and sent.');
+      await synthesizeAndSend(translated, targetLang, token);
     }).catch(error => {
-      status('Interpreter processing error: ' + (error && error.message || error));
+      if (token === generation && running) status('Interpreter processing error: ' + (error && error.message || error));
     });
   }
 
@@ -221,15 +357,12 @@
         const estimate = await navigator.storage.estimate();
         const free = Number(estimate.quota || 0) - Number(estimate.usage || 0);
         if (free > 0 && free < MIN_FREE_STORAGE_BYTES) {
-          throw new Error('Browser storage reports only ' + (free / (1024 * 1024)).toFixed(0) + ' MB free. Allow at least 1.2 GB for the local models and browser runtime, then rejoin.');
+          throw new Error('Browser storage reports only ' + (free / (1024 * 1024)).toFixed(0) + ' MB free. Allow at least 1.5 GB for the local models and browser runtime, then rejoin.');
         }
       }
       if (token !== generation) return;
-      status('Checking installed English and Thai speech voices…');
-      await loadVoices();
-      if (token !== generation) return;
-      status('Loading local speech recognition model (Whisper Tiny)…');
-      const transformers = await import(RUNTIME_URL);
+      status('Loading local Whisper Tiny speech recognition…');
+      const transformers = await import(TRANSFORMERS_URL);
       transformers.env.allowLocalModels = false;
       transformers.env.useBrowserCache = true;
       transformers.env.useFS = false;
@@ -242,7 +375,7 @@
         }
       });
       if (token !== generation) return;
-      status('Loading local bidirectional translation model. This download is large and may take several minutes…');
+      status('Loading local bidirectional English and Thai translation model…');
       translate = await transformers.pipeline('translation', MT_MODEL, {
         dtype: 'q8',
         progress_callback: p => {
@@ -251,6 +384,8 @@
           }
         }
       });
+      if (token !== generation) return;
+      await initializeTts(token);
       if (token !== generation) return;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       context = new AudioContextClass();
@@ -265,9 +400,9 @@
       muteGain.connect(context.destination);
       running = true;
       status('Interpreter ready. Speak naturally in English or Thai.');
-      const queued = pendingMessages;
-      pendingMessages = [];
-      queued.forEach(speakTranslated);
+      const queued = pendingAudio;
+      pendingAudio = [];
+      queued.forEach(queueAudio);
     } catch (error) {
       stop();
       status('Interpreter unavailable: ' + (error && error.message || error));
@@ -278,10 +413,19 @@
 
   function receive(message) {
     if (!message || typeof message !== 'object') return;
-    if (message.type === 'tb:translated-text') speakTranslated(message);
     if (message.type === 'tb:playback') {
       remotePlayback = !!message.active;
-      if (remotePlayback) { utteranceParts = []; utteranceSamples = 0; silenceSamples = 0; }
+      if (remotePlayback) {
+        utteranceParts = [];
+        utteranceSamples = 0;
+        silenceSamples = 0;
+      } else {
+        playNextAudio();
+      }
+      return;
+    }
+    if (message.type === 'tb:audio-start' || message.type === 'tb:audio-chunk' || message.type === 'tb:audio-end') {
+      receiveAudioMessage(message);
     }
   }
 
@@ -292,16 +436,23 @@
     speaking = false;
     remotePlayback = false;
     utteranceParts = [];
-    pendingMessages = [];
     utteranceSamples = 0;
     silenceSamples = 0;
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    pendingAudio = [];
+    audioQueue = [];
+    audioTransfers.clear();
+    try { if (currentAudio) { currentAudio.pause(); currentAudio.src = ''; } } catch (_) {}
+    if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
+    currentAudio = null;
+    currentAudioUrl = null;
     try { if (processor) { processor.disconnect(); processor.onaudioprocess = null; } } catch (_) {}
     try { if (source) source.disconnect(); } catch (_) {}
     try { if (muteGain) muteGain.disconnect(); } catch (_) {}
     try { if (context && context.state !== 'closed') context.close(); } catch (_) {}
+    try { if (englishTts) englishTts.destroy(); } catch (_) {}
+    try { if (thaiTts && thaiTts.session && thaiTts.session.release) thaiTts.session.release(); } catch (_) {}
     processor = source = muteGain = context = null;
-    asr = translate = null;
+    asr = translate = thaiTts = englishTts = null;
     inferenceQueue = Promise.resolve();
   }
 
