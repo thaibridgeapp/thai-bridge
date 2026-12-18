@@ -34,7 +34,9 @@ jobs:
       - name: Check required interpreter integration points
         run: |
           grep -q 'ThaiBridgeInterpreter.start' index.html
-          grep -q 'tb:translated-text' index.html
+          grep -q 'tb:audio-start' index.html
+          grep -q 'tb:audio-chunk' interpreter.js
           grep -q 'Xenova/whisper-tiny' interpreter.js
           grep -q 'Xenova/m2m100_418M' interpreter.js
-          grep -q 'speechSynthesis.speak' interpreter.js
+          grep -q 'paradee_thai_int8.onnx' interpreter.js
+          grep -q 'en_US-ljspeech-medium' interpreter.js
