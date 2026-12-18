@@ -550,9 +550,19 @@ function startTranslation(){
   if(interim)showLiveTranscript(interim.trim());
  };
  recognition.onerror=event=>{
-  if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+". Check microphone permission and network access.");
+  if(["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(event.error)){
+   active=false;
+   if(recognition){recognition.onend=null;try{recognition.abort();}catch{}recognition=null;}
+   document.getElementById("translationStart").disabled=false;
+   document.getElementById("translationStop").disabled=true;
+   callMessage("Speech recognition stopped: "+event.error+". Check Safari microphone and Siri permissions, then turn the interpreter on again.");
+  }else if(event.error==="network"){
+   callMessage("Speech recognition network error. Retrying when the browser service is ready.");
+  }else if(!["no-speech","aborted"].includes(event.error)){
+   callMessage("Speech recognition error: "+event.error+".");
+  }
  };
- recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(500);};
+ recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(800);};
  try{recognition.start();callMessage("Interpreter is ON. Speak naturally.");}
  catch{active=false;document.getElementById("translationStart").disabled=false;document.getElementById("translationStop").disabled=true;callMessage("Could not start speech recognition. Check microphone permission and try again.");}
 }
