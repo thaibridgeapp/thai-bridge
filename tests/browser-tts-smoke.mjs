@@ -124,6 +124,101 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     say('Thai MakHam model initialized');
     const thai = await withTimeout(thaiTts.synthesize('สวัสดีค่ะ นี่คือการทดสอบเสียงภาษาไทย'), 180000, 'Thai TTS synthesis');
     await withTimeout(validateWav(thai.blob, 'Thai MakHam'), 60000, 'Thai WAV validation');
+
+    say('PeerJS: loading the same data channel library used by the application');
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js';
+      script.onload = resolve;
+      script.onerror = () => reject(new Error('Could not load PeerJS for the two-peer audio transfer test'));
+      document.head.appendChild(script);
+    });
+    const peerA = new Peer(undefined, { debug: 0 });
+    const peerB = new Peer(undefined, { debug: 0 });
+    const waitOpen = peer => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('PeerJS signaling connection timed out')), 30000);
+      peer.once('open', id => { clearTimeout(timer); resolve(id); });
+      peer.once('error', error => { clearTimeout(timer); reject(error); });
+    });
+    try {
+      const [idA, idB] = await Promise.all([waitOpen(peerA), waitOpen(peerB)]);
+      const incoming = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('PeerJS incoming data connection timed out')), 30000);
+        peerB.once('connection', conn => { clearTimeout(timer); resolve(conn); });
+      });
+      const connA = peerA.connect(idB, { reliable: true });
+      const connB = await incoming;
+      const waitConnection = conn => new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('PeerJS data channel did not open')), 30000);
+        conn.once('open', () => { clearTimeout(timer); resolve(); });
+        conn.once('error', error => { clearTimeout(timer); reject(error); });
+      });
+      await Promise.all([waitConnection(connA), waitConnection(connB)]);
+      assert(!!idA && !!idB, 'Two PeerJS peers connected through the public signaling service');
+
+      function receiveWav(conn, label) {
+        return new Promise((resolve, reject) => {
+          const transfers = new Map();
+          const timer = setTimeout(() => reject(new Error(label + ' PeerJS audio transfer timed out')), 45000);
+          conn.on('data', message => {
+            if (!message || typeof message !== 'object') return;
+            if (message.type === 'tb:audio-start') {
+              transfers.set(message.id, { total: message.total, mime: message.mime, chunks: new Array(message.total), received: 0 });
+            } else if (message.type === 'tb:audio-chunk') {
+              const transfer = transfers.get(message.id);
+              if (!transfer || !Number.isInteger(message.index) || message.index < 0 || message.index >= transfer.total) return;
+              if (!transfer.chunks[message.index]) transfer.received++;
+              transfer.chunks[message.index] = message.data;
+            } else if (message.type === 'tb:audio-end') {
+              const transfer = transfers.get(message.id);
+              transfers.delete(message.id);
+              if (!transfer || transfer.received !== transfer.total || transfer.chunks.some(chunk => !chunk)) {
+                clearTimeout(timer);
+                reject(new Error(label + ' PeerJS transfer was incomplete'));
+                return;
+              }
+              try {
+                const binary = atob(transfer.chunks.join(''));
+                const bytes = new Uint8Array(binary.length);
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                clearTimeout(timer);
+                resolve(new Blob([bytes], { type: transfer.mime || 'audio/wav' }));
+              } catch (error) {
+                clearTimeout(timer);
+                reject(error);
+              }
+            }
+          });
+        });
+      }
+      async function sendWav(conn, blob, id) {
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const chunkSize = 8 * 1024;
+        const total = Math.ceil(bytes.length / chunkSize);
+        conn.send({ type: 'tb:audio-start', id, total, mime: 'audio/wav' });
+        for (let index = 0; index < total; index++) {
+          const part = bytes.subarray(index * chunkSize, Math.min(bytes.length, (index + 1) * chunkSize));
+          let binary = '';
+          for (let i = 0; i < part.length; i++) binary += String.fromCharCode(part[i]);
+          conn.send({ type: 'tb:audio-chunk', id, index, data: btoa(binary) });
+          await new Promise(resolve => setTimeout(resolve, 4));
+        }
+        conn.send({ type: 'tb:audio-end', id });
+      }
+      const englishReceived = receiveWav(connB, 'English');
+      const thaiReceived = receiveWav(connA, 'Thai');
+      await Promise.all([
+        sendWav(connA, english, 'english-roundtrip'),
+        sendWav(connB, thai.blob, 'thai-roundtrip')
+      ]);
+      const [englishRoundtrip, thaiRoundtrip] = await Promise.all([englishReceived, thaiReceived]);
+      await validateWav(englishRoundtrip, 'PeerJS received English WAV');
+      await validateWav(thaiRoundtrip, 'PeerJS received Thai WAV');
+      say('PASS: PeerJS transferred both WAV files in opposite directions, rebuilt them, and browser playback succeeded');
+    } finally {
+      peerA.destroy();
+      peerB.destroy();
+    }
     try { await thaiTts.session.release(); } catch (_) {}
     window.__ttsResult = result;
     say('PASS: both voice models generated and browser-decoded real audio');
