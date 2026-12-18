@@ -154,7 +154,7 @@ let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
 let recognitionRestartTimer=null, dataReconnectTimer=null;
 let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
-let translationQueue=Promise.resolve(), translationCooldownUntil=0;
+let translationQueue=Promise.resolve(), translationCooldownUntil=0, isSpeakingTranslation=false;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -421,10 +421,10 @@ function isDuplicateFinal(text){
  return false;
 }
 function restartRecognition(delay=500){
- if(!active||ending||!recognition)return;
+ if(!active||ending||!recognition||isSpeakingTranslation)return;
  if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);
  recognitionRestartTimer=setTimeout(()=>{
-  if(!active||ending||!recognition)return;
+  if(!active||ending||!recognition||isSpeakingTranslation)return;
   try{recognition.start();}catch{}
  },delay);
 }
@@ -461,15 +461,37 @@ async function requestTranslation(text,from){
  }
  throw lastError||new Error("Translation unavailable.");
 }
+function speakTranslation(text,targetLanguage){
+ return new Promise(resolve=>{
+  if(!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){
+   console.warn("[Thai Bridge] Speech playback is unavailable in this browser.");resolve(false);return;
+  }
+  const synth=window.speechSynthesis;
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang=targetLanguage==="th"?"th-TH":"en-US";
+  utterance.rate=0.96;utterance.pitch=1;
+  const voices=synth.getVoices();
+  const voice=voices.find(v=>v.lang.toLowerCase()===utterance.lang.toLowerCase())||voices.find(v=>v.lang.toLowerCase().startsWith(targetLanguage+"-"));
+  if(voice)utterance.voice=voice;
+  let finished=false;
+  const finish=ok=>{if(finished)return;finished=true;isSpeakingTranslation=false;if(active&&!ending)restartRecognition(650);resolve(ok);};
+  utterance.onend=()=>finish(true);utterance.onerror=()=>finish(false);
+  isSpeakingTranslation=true;
+  if(recognition){try{recognition.stop();}catch{}}
+  try{synth.speak(utterance);}catch(error){console.warn("[Thai Bridge] Speech playback failed",error);finish(false);}
+ });
+}
 async function handleIncomingSpeech(message){
  if(processedSpeechIds.has(message.id))return;
  processedSpeechIds.add(message.id);
  if(processedSpeechIds.size>250)processedSpeechIds.delete(processedSpeechIds.values().next().value);
- const from=message.from==="en"?"en":"th";
- const original=message.text.trim();
- if(!original)return;
- try{const translated=await requestTranslation(original,from);console.debug("[Thai Bridge] Internal translation prepared",from==="en"?"English to Thai":"Thai to English",translated.length+" characters");}
- catch(error){console.warn("[Thai Bridge] Internal translation failed",error.message);}
+ const from=message.from==="en"?"en":"th",target=from==="en"?"th":"en";
+ const original=message.text.trim();if(!original)return;
+ try{
+  const translated=await requestTranslation(original,from);
+  console.debug("[Thai Bridge] Translation ready. Speaking",target==="th"?"Thai":"English");
+  await speakTranslation(translated,target);
+ }catch(error){console.warn("[Thai Bridge] Translation or speech failed",error.message);}
 }
 function startTranslation(){
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -509,7 +531,7 @@ function startTranslation(){
   }else if(event.error==="network")callMessage("Speech recognition network error. Retrying automatically.");
   else if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+".");
  };
- recognition.onend=()=>{if(active&&!ending)restartRecognition(900);};
+ recognition.onend=()=>{if(active&&!ending&&!isSpeakingTranslation)restartRecognition(900);};
  try{recognition.start();callMessage("Interpreter started automatically. Initial recognition language: "+(language==="th"?"Thai":"English")+".");}
  catch{active=false;setInterpreterState("Could not start recognition");callMessage("Could not start speech recognition. Check browser permission and support.");}
 }
@@ -520,6 +542,8 @@ function maybeStartTranslation(){
 
 function stopTranslation(){
  active=false;
+ isSpeakingTranslation=false;
+ if("speechSynthesis" in window)window.speechSynthesis.cancel();
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
 
@@ -528,6 +552,8 @@ function stopTranslation(){
 
 function cleanupResources(){
  active=false;
+ isSpeakingTranslation=false;
+ if("speechSynthesis" in window)window.speechSynthesis.cancel();
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
