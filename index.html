@@ -156,6 +156,7 @@ let dataReconnectTimer=null;
 let remoteStreamReady=false;
 let localInterpreterReady=false;
 let remoteInterpreterReady=false;
+let localPlaybackConfirmed=false;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -243,10 +244,12 @@ function setupData(conn){
    return;
   }
   if(message.type==="tb:interpreter-status"){
-   remoteInterpreterReady=!!message.ready;updateInterpreterAudioRouting();return;
+   remoteInterpreterReady=!!message.ready;
+   if(!remoteInterpreterReady)localPlaybackConfirmed=false;
+   updateInterpreterAudioRouting();return;
   }
   if(message.type==="tb:playback-error"){
-   remoteInterpreterReady=false;updateInterpreterAudioRouting();
+   remoteInterpreterReady=false;localPlaybackConfirmed=false;updateInterpreterAudioRouting();
    try{conn.send({type:"tb:interpreter-status",ready:false});}catch{}
    callMessage("The other device could not play translated audio. Original call audio restored.");return;
   }
@@ -256,7 +259,7 @@ function setupData(conn){
  });
  conn.on("close",()=>{
   if(dataConnection===conn)dataConnection=null;
-  remoteInterpreterReady=false;updateInterpreterAudioRouting();
+  remoteInterpreterReady=false;localPlaybackConfirmed=false;updateInterpreterAudioRouting();
   if(!ending&&callView.style.display==="block"){
    callMessage("Data connection interrupted. The video call can continue.");
    if(role==="guest"&&peer&&!dataReconnectTimer){
@@ -279,7 +282,7 @@ function setupData(conn){
 
 
 function updateInterpreterAudioRouting(){
- if(remoteVideo)remoteVideo.muted=!!(localInterpreterReady&&remoteInterpreterReady);
+ if(remoteVideo)remoteVideo.muted=!!(localInterpreterReady&&remoteInterpreterReady&&localPlaybackConfirmed);
 }
 
 function maybeStartInterpreter(){
@@ -293,12 +296,15 @@ function maybeStartInterpreter(){
   onStatus:message=>{
    callMessage(message);
    connectionState.title=message;
-   if(message.startsWith("Interpreter ready.")){
+   if(message.startsWith("Translated audio playback confirmed.")){
+    localPlaybackConfirmed=true;updateInterpreterAudioRouting();setConnection("Connected · translated voice active");
+   }
+   else if(message.startsWith("Interpreter ready.")){
     if(!localInterpreterReady){localInterpreterReady=true;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:true});}catch{}}
     updateInterpreterAudioRouting();setConnection("Connected · interpreter ready");
    }
    else if(message.startsWith("Interpreter unavailable:")||message.startsWith("Interpreter processing error:")){
-    localInterpreterReady=false;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:false});}catch{}
+    localInterpreterReady=false;localPlaybackConfirmed=false;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:false});}catch{}
     updateInterpreterAudioRouting();setConnection("Interpreter unavailable");
    }
    else setConnection("Connected · AI loading");
