@@ -239,7 +239,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       peerA.destroy();
       peerB.destroy();
     }
-    say('Whisper Tiny: loading the real multilingual speech recognition model');
+    say('Whisper Base: loading the real multilingual speech recognition model');
     const transformers = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
     transformers.env.allowLocalModels = false;
     transformers.env.useBrowserCache = true;
@@ -276,10 +276,10 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
         await context.close();
       }
     }
-    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe', return_language: true }), 120000, 'English Whisper recognition');
+    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'English Whisper recognition');
     assert(!!String(englishAsr.text || '').trim() && !/[\u0E00-\u0E7F]/.test(String(englishAsr.text || '')),
       'Whisper recognized generated English speech as English');
-    const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe', return_language: true }), 120000, 'Thai Whisper recognition');
+    const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'Thai Whisper recognition');
     say('Whisper Thai transcript and language: ' + JSON.stringify(thaiAsr));
     const thaiDetectedLanguage = thaiAsr.chunks && thaiAsr.chunks[0] && thaiAsr.chunks[0].language;
     assert((thaiDetectedLanguage === 'thai' || thaiDetectedLanguage === 'th') && /[\u0E00-\u0E7F]/.test(String(thaiAsr.text || '')),
