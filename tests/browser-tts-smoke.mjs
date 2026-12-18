@@ -124,7 +124,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       backend: 'wasm'
     }), 180000, 'Thai TTS model initialization');
     say('Thai MakHam model initialized');
-    const thai = await withTimeout(thaiTts.synthesize('สวัสดีค่ะ นี่คือการทดสอบเสียงภาษาไทย'), 180000, 'Thai TTS synthesis');
+    const thai = await withTimeout(thaiTts.synthesize('สวัสดีค่ะ คุณสบายดีไหมคะ วันนี้ฉันอยากคุยกับคุณเป็นภาษาไทย'), 180000, 'Thai TTS synthesis');
     await withTimeout(validateWav(thai.blob, 'Thai MakHam'), 60000, 'Thai WAV validation');
 
     say('PeerJS: loading the same data channel library used by the application');
