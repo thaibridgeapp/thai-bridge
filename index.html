@@ -246,7 +246,9 @@ function setupData(conn){
    remoteInterpreterReady=!!message.ready;updateInterpreterAudioRouting();return;
   }
   if(message.type==="tb:playback-error"){
-   remoteInterpreterReady=false;updateInterpreterAudioRouting();callMessage("The other device could not play translated audio. Original call audio restored.");return;
+   remoteInterpreterReady=false;updateInterpreterAudioRouting();
+   try{conn.send({type:"tb:interpreter-status",ready:false});}catch{}
+   callMessage("The other device could not play translated audio. Original call audio restored.");return;
   }
   if(message.type==="tb:playback"||message.type==="tb:audio-start"||message.type==="tb:audio-chunk"||message.type==="tb:audio-end"){
    window.ThaiBridgeInterpreter?.receive(message);
