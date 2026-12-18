@@ -21,7 +21,7 @@
   const MAX_UTTERANCE_MS = 10000;
   const MIN_UTTERANCE_MS = 550;
   const VAD_THRESHOLD = 0.012;
-  const AUDIO_CHUNK_BYTES = 16 * 1024;
+  const AUDIO_CHUNK_BYTES = 8 * 1024;
   const MODEL_CACHE_NAME = 'thai-bridge-local-voice-models-v1';
 
   let running = false;
