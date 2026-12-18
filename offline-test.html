@@ -86,13 +86,23 @@ function online(){return navigator.onLine;}
 function seconds(t){return ((performance.now()-t)/1000).toFixed(2)+' s';}
 function updateNet(){set('net',online()?'Internet connection: online':'Internet connection: offline',online()?'':'ok');}
 window.addEventListener('online',updateNet);window.addEventListener('offline',updateNet);
-$('device').textContent=[navigator.userAgent, 'Secure context: '+isSecureContext, 'WASM: '+(typeof WebAssembly!=='undefined'), 'SIMD: '+(typeof WebAssembly!=='undefined'&&WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))), 'WebGPU: '+('gpu' in navigator), 'IndexedDB: '+!!indexedDB, 'MediaRecorder: '+!!window.MediaRecorder, 'AudioContext: '+!!(window.AudioContext||window.webkitAudioContext)].join('\n');
+(async()=>{
+ const base=[navigator.userAgent, 'Secure context: '+isSecureContext, 'WASM: '+(typeof WebAssembly!=='undefined'), 'SIMD: '+(typeof WebAssembly!=='undefined'&&WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))), 'WebGPU: '+('gpu' in navigator), 'IndexedDB: '+!!indexedDB, 'MediaRecorder: '+!!window.MediaRecorder, 'AudioContext: '+!!(window.AudioContext||window.webkitAudioContext)];
+ try{if(navigator.storage?.estimate){const q=await navigator.storage.estimate();base.push('Browser storage available: '+bytes(q.quota||0),'Browser storage used: '+bytes(q.usage||0));}}catch(e){base.push('Storage estimate unavailable: '+e.message);}
+ $('device').textContent=base.join('\n');
+})();
 updateNet();
 if('serviceWorker' in navigator){navigator.serviceWorker.register('./offline-test-sw.js').then(()=>set('loadOverall','Offline cache worker registered.')).catch(e=>set('loadOverall','Service worker registration failed: '+e.message,'bad'));}
 let transformersPromise;
 async function transformers(){
  if(transformersPromise)return transformersPromise;
- transformersPromise=import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');
+ transformersPromise=(async()=>{
+  let firstError;
+  try{return await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2');}
+  catch(e){firstError=e;}
+  try{return await import('https://esm.sh/@huggingface/transformers@3.7.2');}
+  catch(e){throw new Error('Could not load the AI runtime from either CDN. jsDelivr: '+firstError.message+' | esm.sh: '+e.message+' Check Safari internet access, content blockers, and try again.');}
+ })();
  const lib=await transformersPromise;
  lib.env.allowLocalModels=false;lib.env.useBrowserCache=true;lib.env.useFS=false;
  return lib;
