@@ -9,6 +9,10 @@ on:
       - '.github/workflows/interpreter-validation.yml'
   workflow_dispatch:
 
+concurrency:
+  group: thai-bridge-interpreter-validation-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   syntax-and-integration:
     runs-on: ubuntu-latest
