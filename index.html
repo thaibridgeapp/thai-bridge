@@ -44,12 +44,12 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 .remote-tile,.local-tile{position:relative;inset:auto;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:20px;z-index:0;border:1px solid rgba(255,255,255,.78);box-shadow:0 12px 32px rgba(35,48,75,.16)}
 .video-tile video{width:100%;height:100%;display:block;object-fit:contain;object-position:center;background:#101827;border-radius:19px}
 .video-label{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.76);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);color:#435273;padding:6px 10px;border-radius:10px;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(52,73,117,.1)}
-.translation-panel{flex:none;min-height:88px;max-height:112px;background:rgba(255,255,255,.76);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid rgba(255,255,255,.92);box-shadow:0 12px 30px rgba(86,111,164,.13),inset 0 1px 0 #fff;border-radius:20px;padding:11px 13px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
+.translation-panel{position:relative;z-index:2;flex:0 0 clamp(150px,27dvh,250px);min-height:130px;max-height:34dvh;background:rgba(255,255,255,.94);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid rgba(255,255,255,.96);box-shadow:0 12px 30px rgba(86,111,164,.13),inset 0 1px 0 #fff;border-radius:20px;padding:11px 13px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
 .translation-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:800;color:#394867}
 .translation-actions{display:flex;gap:6px}
 .translation-actions button{padding:7px 11px;font-size:11px;border-radius:10px;background:rgba(232,238,251,.92);border:1px solid rgba(179,193,226,.5);color:#56678f}
 .translation-actions button.primary{background:linear-gradient(135deg,#829bf3,#8a83e9);color:white;border-color:rgba(255,255,255,.7);box-shadow:0 5px 12px rgba(111,130,225,.18)}
-#captions{font-size:13px;font-weight:550;line-height:1.42;color:#34415d;white-space:normal;overflow:auto;overflow-wrap:anywhere;min-height:0;flex:1;scrollbar-width:thin}
+#captions{font-size:13px;font-weight:550;line-height:1.42;color:#34415d;white-space:normal;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;overflow-wrap:anywhere;min-height:0;flex:1;scrollbar-width:thin;scroll-padding-block:8px}
 .caption-item{padding:5px 8px;margin:3px 0;border-radius:10px;background:rgba(239,244,255,.72);border:1px solid rgba(220,229,248,.7)}
 .caption-meta{font-size:10px;font-weight:800;color:#7a88a5;margin-bottom:2px}
 .caption-original{color:#34415d}
@@ -71,7 +71,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
  .call-shell{gap:5px}
  .call-header{min-height:28px}
  .video-tile{border-radius:16px}.video-tile video{border-radius:15px}
- .translation-panel{min-height:72px;max-height:90px;padding:6px 9px}
+ .translation-panel{flex-basis:clamp(125px,25dvh,190px);min-height:118px;max-height:30dvh;padding:7px 9px}
  .control{height:51px;width:60px}
  .control.end{width:74px}
  #captions{font-size:12px}
@@ -79,6 +79,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 @media(min-width:700px){
  #callView{padding-left:24px;padding-right:24px}
  .video-grid{max-height:none}
+ .translation-panel{flex-basis:clamp(170px,24dvh,260px);max-height:32dvh}
 }
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
@@ -420,6 +421,7 @@ function renderCaption(entry){
   node.append(meta,original,translated);
   captionEntries.set(entry.id,node);
   captions.prepend(node);
+  captions.scrollTop=0;
  }
  node.children[0].textContent=entry.speaker+" · "+(entry.from==="en"?"English":"Thai");
  node.children[1].textContent=entry.original;
