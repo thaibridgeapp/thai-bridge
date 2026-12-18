@@ -33,6 +33,7 @@
   let lastSentAt = 0;
   let inferenceQueue = Promise.resolve();
   let voices = [];
+  let pendingMessages = [];
 
   function status(message) {
     if (typeof report === 'function') report(message);
@@ -83,7 +84,8 @@
   }
 
   function speakTranslated(message) {
-    if (!running || !message || typeof message.text !== 'string' || message.text.length > 1200) return;
+    if (!message || typeof message.text !== 'string' || message.text.length > 1200) return;
+    if (!running) { pendingMessages.push(message); if (pendingMessages.length > 5) pendingMessages.shift(); return; }
     const text = message.text.trim();
     if (!text) return;
     const lang = message.lang === 'th' ? 'th' : 'en';
@@ -241,6 +243,9 @@
       muteGain.connect(context.destination);
       running = true;
       status('Interpreter ready. Speak naturally in English or Thai.');
+      const queued = pendingMessages;
+      pendingMessages = [];
+      queued.forEach(speakTranslated);
     } catch (error) {
       stop();
       status('Interpreter unavailable: ' + (error && error.message || error));
@@ -261,6 +266,7 @@
     speaking = false;
     remotePlayback = false;
     utteranceParts = [];
+    pendingMessages = [];
     utteranceSamples = 0;
     silenceSamples = 0;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
