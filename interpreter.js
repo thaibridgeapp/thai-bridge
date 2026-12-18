@@ -414,9 +414,19 @@
         return;
       }
       try {
-        const binary = atob(transfer.chunks.join(''));
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const decodedChunks = transfer.chunks.map(encoded => {
+          const binary = atob(encoded);
+          const chunk = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i++) chunk[i] = binary.charCodeAt(i);
+          return chunk;
+        });
+        const byteLength = decodedChunks.reduce((sum, chunk) => sum + chunk.length, 0);
+        const bytes = new Uint8Array(byteLength);
+        let offset = 0;
+        for (const chunk of decodedChunks) {
+          bytes.set(chunk, offset);
+          offset += chunk.length;
+        }
         queueAudio(new Blob([bytes], { type: transfer.mime }));
       } catch (error) {
         playbackError('Could not rebuild received audio: ' + (error && error.message || error));
