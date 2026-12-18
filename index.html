@@ -266,7 +266,7 @@ function setupData(conn){
     dataReconnectTimer=setTimeout(()=>{
      dataReconnectTimer=null;
      if(!ending&&peer&&(!dataConnection||!dataConnection.open)){
-      try{setupData(peer.connect(roomId));}catch{callMessage("Connection could not be restored.");}
+      try{setupData(peer.connect(roomId,{reliable:true,serialization:'json'}));}catch{callMessage("Connection could not be restored.");}
      }
     },1200);
    }
@@ -383,7 +383,7 @@ async function joinRoom(){
   document.getElementById("callInviteRow").classList.remove("hidden");
   showCall();setConnection("Connecting");
   callMessage("Calling the room...");
-  const conn=peer.connect(roomId);
+  const conn=peer.connect(roomId,{reliable:true,serialization:'json'});
   setupData(conn);
   conn.on("error",err=>{
    if(err?.type==="peer-unavailable"&&!ending)finishCall(false,"This invitation room is unavailable or has expired. Ask the caller for a new link.");
