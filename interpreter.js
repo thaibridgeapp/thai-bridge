@@ -380,7 +380,10 @@
         sourceNode = context.createBufferSource();
         sourceNode.buffer = buffer;
         sourceNode.connect(context.destination);
-        sourceNode.onended = finish;
+        sourceNode.onended = () => {
+          status('Translated audio playback confirmed.');
+          finish();
+        };
         currentAudio = sourceNode;
         sourceNode.start(0);
       } catch (error) {
