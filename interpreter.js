@@ -72,8 +72,9 @@
   }
 
   class BrowserCacheFetchProvider {
-    constructor() { this.objectUrls = []; }
+    constructor() { this.objectUrls = []; this.results = new Map(); }
     async fetch(url) {
+      if (this.results.has(url)) return this.results.get(url);
       let response;
       if ('caches' in window) {
         const cache = await caches.open(MODEL_CACHE_NAME);
@@ -87,14 +88,19 @@
         response = await fetch(url);
         if (!response.ok) throw new Error('Voice download failed: ' + response.status + ' ' + url);
       }
-      if (url.endsWith('.json')) return response.json();
-      const objectUrl = URL.createObjectURL(await response.blob());
-      this.objectUrls.push(objectUrl);
-      return objectUrl;
+      let result;
+      if (url.endsWith('.json')) result = await response.json();
+      else {
+        result = URL.createObjectURL(await response.blob());
+        this.objectUrls.push(result);
+      }
+      this.results.set(url, result);
+      return result;
     }
     destroy() {
       this.objectUrls.forEach(url => URL.revokeObjectURL(url));
       this.objectUrls = [];
+      this.results.clear();
     }
   }
 
