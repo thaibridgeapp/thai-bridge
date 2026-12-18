@@ -167,6 +167,11 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
             } else if (message.type === 'tb:audio-chunk') {
               const transfer = transfers.get(message.id);
               if (!transfer || !Number.isInteger(message.index) || message.index < 0 || message.index >= transfer.total) return;
+              if (typeof message.data !== 'string') {
+                clearTimeout(timer);
+                reject(new Error(label + ' PeerJS chunk payload was ' + typeof message.data + ', expected base64 text'));
+                return;
+              }
               if (!transfer.chunks[message.index]) transfer.received++;
               transfer.chunks[message.index] = message.data;
             } else if (message.type === 'tb:audio-end') {
@@ -178,7 +183,9 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
                 return;
               }
               try {
-                const binary = atob(transfer.chunks.join(''));
+                const encoded = transfer.chunks.join('');
+                if (!/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw new Error(label + ' PeerJS transfer contained invalid base64 data (length ' + encoded.length + ').');
+                const binary = atob(encoded);
                 const bytes = new Uint8Array(binary.length);
                 for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
                 clearTimeout(timer);
