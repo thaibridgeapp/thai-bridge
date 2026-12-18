@@ -8,7 +8,7 @@ PeerJS video calling with an experimental, fully local English and Thai voice in
 - Whisper Tiny recognizes English or Thai locally.
 - M2M100 translates locally in both directions.
 - Thai speech is generated with MakHamTTS Paradee INT8 ONNX.
-- English speech is generated with Piper TTS using the public-domain LJSpeech medium voice. Piper runs in a dedicated browser Web Worker, with its ONNX Runtime Web and eSpeak NG WASM/data assets loaded from the package's published asset directories.
+- English speech is generated with Piper TTS using the public-domain LJSpeech medium voice. Piper runs in a dedicated browser Web Worker, with its ONNX Runtime Web files loaded from the Piper package and eSpeak NG WASM/data files loaded from the published @diffusionstudio/piper-wasm package.
 - The generated WAV audio is sent in ordered, small chunks over the existing PeerJS data connection. The receiving device rebuilds the WAV and plays it through the Web Audio API. The call unlocks audio output from the initial call-start gesture to reduce mobile autoplay blocks.
 - The call does not display translation subtitles or conversation history.
 
