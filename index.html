@@ -154,6 +154,8 @@ let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
 let dataReconnectTimer=null;
 let remoteStreamReady=false;
+let localInterpreterReady=false;
+let remoteInterpreterReady=false;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -232,7 +234,7 @@ function setupPeer(requestedId=null){
 function setupData(conn){
  dataConnection=conn;
  conn.on("open",()=>{
-  if(!ending){setConnection("Connected");callMessage("Connected.");maybeStartInterpreter();}
+  if(!ending){setConnection("Connected");callMessage("Connected.");if(localInterpreterReady)try{conn.send({type:"tb:interpreter-status",ready:true});}catch{}maybeStartInterpreter();}
  });
  conn.on("data",async message=>{
   if(!message||typeof message!=="object")return;
@@ -240,12 +242,16 @@ function setupData(conn){
    finishCall(false,"The other person ended the call.");
    return;
   }
+  if(message.type==="tb:interpreter-status"){
+   remoteInterpreterReady=!!message.ready;updateInterpreterAudioRouting();return;
+  }
   if(message.type==="tb:playback"||message.type==="tb:audio-start"||message.type==="tb:audio-chunk"||message.type==="tb:audio-end"){
    window.ThaiBridgeInterpreter?.receive(message);
   }
  });
  conn.on("close",()=>{
   if(dataConnection===conn)dataConnection=null;
+  remoteInterpreterReady=false;updateInterpreterAudioRouting();
   if(!ending&&callView.style.display==="block"){
    callMessage("Data connection interrupted. The video call can continue.");
    if(role==="guest"&&peer&&!dataReconnectTimer){
@@ -267,20 +273,29 @@ function setupData(conn){
 }
 
 
+function updateInterpreterAudioRouting(){
+ if(remoteVideo)remoteVideo.muted=!!(localInterpreterReady&&remoteInterpreterReady);
+}
+
 function maybeStartInterpreter(){
  if(ending||!remoteStreamReady||!dataConnection?.open||!localStream||window.__tbInterpreterStarted)return;
  window.__tbInterpreterStarted=true;
  setConnection("Connected · preparing interpreter");
- if(!window.ThaiBridgeInterpreter){setConnection("Connected · interpreter unavailable");callMessage("Interpreter engine could not be loaded.");return;}
+ if(!window.ThaiBridgeInterpreter){localInterpreterReady=false;updateInterpreterAudioRouting();setConnection("Connected · interpreter unavailable");callMessage("Interpreter engine could not be loaded.");return;}
  window.ThaiBridgeInterpreter.start({
   stream:localStream,
   send:message=>{if(dataConnection?.open){try{dataConnection.send(message);return true;}catch(error){callMessage("Interpreter message could not be sent: "+error.message);}}return false;},
   onStatus:message=>{
    callMessage(message);
    connectionState.title=message;
-   if(message.startsWith("Interpreter ready."))setConnection("Connected · interpreter ready");
-   else if(message.startsWith("Interpreter unavailable:"))setConnection("Interpreter unavailable");
-   else if(message.startsWith("Interpreter processing error:"))setConnection("Interpreter error");
+   if(message.startsWith("Interpreter ready.")){
+    if(!localInterpreterReady){localInterpreterReady=true;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:true});}catch{}}
+    updateInterpreterAudioRouting();setConnection("Connected · interpreter ready");
+   }
+   else if(message.startsWith("Interpreter unavailable:")||message.startsWith("Interpreter processing error:")){
+    localInterpreterReady=false;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:false});}catch{}
+    updateInterpreterAudioRouting();setConnection("Interpreter unavailable");
+   }
    else setConnection("Connected · AI loading");
   }
  });
@@ -414,7 +429,7 @@ function updateCameraTools(){
 function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 
 function cleanupResources(){
- remoteStreamReady=false;window.__tbInterpreterStarted=false;
+ remoteStreamReady=false;window.__tbInterpreterStarted=false;localInterpreterReady=false;remoteInterpreterReady=false;updateInterpreterAudioRouting();
  try{window.ThaiBridgeInterpreter?.stop();}catch(error){callMessage("Interpreter cleanup warning: "+error.message);}
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
