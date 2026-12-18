@@ -299,7 +299,12 @@
     if (token === generation && running) send('tb:audio-end', { id });
   }
 
-  function playbackError(message) {\n    send('tb:playback-error', { reason: message });\n    status('Interpreter processing error: ' + message);\n  }\n\n  function queueAudio(blob) {
+  function playbackError(message) {
+    send('tb:playback-error', { reason: message });
+    status('Interpreter processing error: ' + message);
+  }
+
+  function queueAudio(blob) {
     if (!(blob instanceof Blob) || blob.size < 44) return;
     if (!running) {
       pendingAudio.push(blob);
