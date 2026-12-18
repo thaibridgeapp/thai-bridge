@@ -24,6 +24,7 @@
   let starting = false;
   let generation = 0;
   let asr = null;
+  let TensorClass = null;
   let translate = null;
   let transformersRuntime = null;
   let detectedSourceLanguage = null;
@@ -576,12 +577,13 @@
         }
       }
       if (token !== generation) return;
-      status('Loading local Whisper Tiny speech recognition…');
+      status('Loading local multilingual Whisper Base speech recognition…');
       const transformers = await import(TRANSFORMERS_URL);
       transformersRuntime = transformers;
       transformers.env.allowLocalModels = false;
       transformers.env.useBrowserCache = true;
       transformers.env.useFS = false;
+      TensorClass = transformers.Tensor;
       asr = await transformers.pipeline('automatic-speech-recognition', ASR_MODEL, {
         dtype: 'q8',
         progress_callback: p => {
@@ -734,6 +736,7 @@
     thaiModelObjectUrls = [];
     processor = source = muteGain = context = null;
     asr = translate = thaiTts = englishTts = null;
+    TensorClass = null;
     transformersRuntime = null;
     inferenceQueue = Promise.resolve();
   }
