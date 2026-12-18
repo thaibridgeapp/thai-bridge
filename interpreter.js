@@ -115,11 +115,11 @@
 
   function canRunLargeTranslationModel() {
     if (isIOS()) {
-      return { ok: false, reason: 'iPhone and iPad Safari are not enabled for the current offline translation model. Its quantized decoder alone is about 860 MB, before the encoder and runtime memory. This risks Safari tab termination. Video calling remains available.' };
+      return { ok: false, reason: 'iPhone and iPad Safari are not enabled for the current offline translation model. The q8 encoder and decoder files together are about 632 MB, before Whisper, speech models and runtime memory. This risks Safari tab termination. Video calling remains available.' };
     }
     const memory = Number(navigator.deviceMemory || 0);
     if (!memory && /Safari/i.test(navigator.userAgent) && !/Chrome|Chromium|CriOS|Edg/i.test(navigator.userAgent)) {
-      return { ok: false, reason: 'This Safari browser does not report available device memory. The selected translation model has an approximately 860 MB decoder before other model files and runtime memory. Automatic loading is blocked to avoid freezing the browser. Try desktop Chrome with at least 8 GB reported memory.' };
+      return { ok: false, reason: 'This Safari browser does not report available device memory. The selected q8 translation model has about 632 MB of encoder and decoder weights before other model files and runtime memory. Automatic loading is blocked to avoid freezing the browser. Try desktop Chrome with at least 8 GB reported memory.' };
     }
     if (memory && memory < MIN_MEMORY_GB) {
       return { ok: false, reason: 'This device reports ' + memory + ' GB of memory. The current bidirectional offline translation model needs a device with at least 8 GB reported memory. Video calling remains available.' };
