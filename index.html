@@ -246,11 +246,11 @@ function setupData(conn){
   if(message.type==="tb:interpreter-status"){
    remoteInterpreterReady=!!message.ready;
    window.ThaiBridgeInterpreter?.receive(message);
-   if(!remoteInterpreterReady)localPlaybackConfirmed=false;
+   if(!remoteInterpreterReady){localPlaybackConfirmed=false;window.ThaiBridgeInterpreter?.resetPlaybackConfirmation();}
    updateInterpreterAudioRouting();return;
   }
   if(message.type==="tb:playback-error"){
-   remoteInterpreterReady=false;localPlaybackConfirmed=false;updateInterpreterAudioRouting();
+   remoteInterpreterReady=false;localPlaybackConfirmed=false;window.ThaiBridgeInterpreter?.resetPlaybackConfirmation();updateInterpreterAudioRouting();
    try{conn.send({type:"tb:interpreter-status",ready:false});}catch{}
    callMessage("The other device could not play translated audio. Original call audio restored.");return;
   }
@@ -260,7 +260,7 @@ function setupData(conn){
  });
  conn.on("close",()=>{
   if(dataConnection===conn)dataConnection=null;
-  remoteInterpreterReady=false;localPlaybackConfirmed=false;updateInterpreterAudioRouting();
+  remoteInterpreterReady=false;localPlaybackConfirmed=false;window.ThaiBridgeInterpreter?.resetPlaybackConfirmation();updateInterpreterAudioRouting();
   if(!ending&&callView.style.display==="block"){
    callMessage("Data connection interrupted. The video call can continue.");
    if(role==="guest"&&peer&&!dataReconnectTimer){
@@ -305,7 +305,7 @@ function maybeStartInterpreter(){
     updateInterpreterAudioRouting();setConnection("Connected · interpreter ready");
    }
    else if(message.startsWith("Interpreter unavailable:")||message.startsWith("Interpreter processing error:")){
-    localInterpreterReady=false;localPlaybackConfirmed=false;if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:false});}catch{}
+    localInterpreterReady=false;localPlaybackConfirmed=false;window.ThaiBridgeInterpreter?.resetPlaybackConfirmation();if(dataConnection?.open)try{dataConnection.send({type:"tb:interpreter-status",ready:false});}catch{}
     updateInterpreterAudioRouting();setConnection("Interpreter unavailable");
    }
    else setConnection("Connected · AI loading");
@@ -458,7 +458,7 @@ function updateCameraTools(){
 function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 
 function cleanupResources(){
- remoteStreamReady=false;window.__tbInterpreterStarted=false;localInterpreterReady=false;remoteInterpreterReady=false;updateInterpreterAudioRouting();
+ remoteStreamReady=false;window.__tbInterpreterStarted=false;localInterpreterReady=false;remoteInterpreterReady=false;localPlaybackConfirmed=false;updateInterpreterAudioRouting();
  try{window.ThaiBridgeInterpreter?.stop();}catch(error){callMessage("Interpreter cleanup warning: "+error.message);}
  try{if(window.__tbAudioContext&&window.__tbAudioContext.state!=="closed")window.__tbAudioContext.close();}catch{}window.__tbAudioContext=null;
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
