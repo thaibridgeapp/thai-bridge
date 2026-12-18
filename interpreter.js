@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  const ASR_MODEL = 'Xenova/whisper-tiny';
+  const ASR_MODEL = 'Xenova/whisper-base';
   const MT_MODEL = 'Xenova/m2m100_418M';
   const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
   const MAKHAM_BASE = 'https://cdn.jsdelivr.net/gh/wannaphong/MakHamTTS@237958fb966f46caecd1de423a366be6903e60eb/webdemo/';
@@ -445,7 +445,7 @@
       if (!running || token !== generation || !asr || !translate) return;
       status('Recognizing speech locally…');
       const audio = resample(samples, sampleRate, 16000);
-      const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe', return_language: true });
+      const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe' });
       if (!running || token !== generation) return;
       const text = String(result && result.text || '').trim().replace(/\s+/g, ' ');
       if (!text || text.length < 2) return;
@@ -454,9 +454,7 @@
       if (normalized === lastSentText && now - lastSentAt < 9000) return;
       lastSentText = normalized;
       lastSentAt = now;
-      const detectedLanguage = String(result && result.chunks && result.chunks[0] && result.chunks[0].language || '').toLowerCase();
-      const sourceLang = ['thai', 'th'].includes(detectedLanguage) ? 'th' :
-        ['english', 'en'].includes(detectedLanguage) ? 'en' : detectLanguage(text);
+      const sourceLang = detectLanguage(text);
       const targetLang = sourceLang === 'en' ? 'th' : 'en';
       status('Translating ' + (sourceLang === 'en' ? 'English to Thai' : 'Thai to English') + ' locally…');
       const resultTranslation = await translate(text, {
