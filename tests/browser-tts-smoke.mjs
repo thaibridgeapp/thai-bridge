@@ -146,7 +146,7 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
         const timer = setTimeout(() => reject(new Error('PeerJS incoming data connection timed out')), 30000);
         peerB.once('connection', conn => { clearTimeout(timer); resolve(conn); });
       });
-      const connA = peerA.connect(idB, { reliable: true });
+      const connA = peerA.connect(idB, { reliable: true, serialization: 'json' });
       const connB = await incoming;
       const waitConnection = conn => new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('PeerJS data channel did not open')), 30000);
