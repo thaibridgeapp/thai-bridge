@@ -240,7 +240,7 @@ function setupData(conn){
    finishCall(false,"The other person ended the call.");
    return;
   }
-  if(message.type==="tb:translated-text"||message.type==="tb:playback"){
+  if(message.type==="tb:playback"||message.type==="tb:audio-start"||message.type==="tb:audio-chunk"||message.type==="tb:audio-end"){
    window.ThaiBridgeInterpreter?.receive(message);
   }
  });
