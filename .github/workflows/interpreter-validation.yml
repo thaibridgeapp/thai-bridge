@@ -40,3 +40,8 @@ jobs:
           grep -q 'Xenova/m2m100_418M' interpreter.js
           grep -q 'paradee_thai_int8.onnx' interpreter.js
           grep -q 'en_US-ljspeech-medium' interpreter.js
+          grep -q 'thaiAsrCheck' interpreter.js
+          grep -q 'englishAsrCheck' interpreter.js
+          grep -q 'enToTh' interpreter.js
+          grep -q 'thToEn' interpreter.js
+          grep -q 'new Audio(url)' interpreter.js
