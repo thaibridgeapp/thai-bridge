@@ -270,10 +270,10 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       }
     }
     const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'English Whisper recognition');
-    assert(!!String(englishAsr.text || '').trim() && !/[\\u0E00-\\u0E7F]/.test(String(englishAsr.text || '')),
+    assert(!!String(englishAsr.text || '').trim() && !/[\u0E00-\u0E7F]/.test(String(englishAsr.text || '')),
       'Whisper recognized generated English speech as English');
     const thaiAsr = await withTimeout(asr(await wavTo16k(thai.blob), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'Thai Whisper recognition');
-    assert(/[\\u0E00-\\u0E7F]/.test(String(thaiAsr.text || '')),
+    assert(/[\u0E00-\u0E7F]/.test(String(thaiAsr.text || '')),
       'Whisper recognized generated Thai speech as Thai');
 
     say('M2M100: loading the actual bidirectional translation model');
@@ -288,13 +288,13 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     const enToTh = await withTimeout(translator('Hello, how are you?', {
       src_lang: 'en', tgt_lang: 'th', max_new_tokens: 48
     }), 120000, 'English-to-Thai translation');
-    assert(/[\\u0E00-\\u0E7F]/.test(String(enToTh[0]?.translation_text || '')),
+    assert(/[\u0E00-\u0E7F]/.test(String(enToTh[0]?.translation_text || '')),
       'M2M100 translated English to Thai');
     const thToEn = await withTimeout(translator('สวัสดี คุณสบายดีไหม', {
       src_lang: 'th', tgt_lang: 'en', max_new_tokens: 48
     }), 120000, 'Thai-to-English translation');
     assert(!!String(thToEn[0]?.translation_text || '').trim() &&
-      !/[\\u0E00-\\u0E7F]/.test(String(thToEn[0]?.translation_text || '')),
+      !/[\u0E00-\u0E7F]/.test(String(thToEn[0]?.translation_text || '')),
       'M2M100 translated Thai to English');
     try { await thaiTts.session.release(); } catch (_) {}
     window.__ttsResult = result;
