@@ -13,7 +13,7 @@
   const PIPER_MODULE = 'https://esm.sh/piper-tts-web@1.1.2';
   const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
   const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
-  const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/b145f2ac26522d6a2ccde0164b7b0e48b1e3199c/';
+  const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/1162a9173d0ce503555aed757976b7a9912eae4c/';
   const ENGLISH_VOICE = 'en_US-ljspeech-medium';
   const MIN_MEMORY_GB = 8;
   const MIN_FREE_STORAGE_BYTES = 1.5 * 1024 * 1024 * 1024;
