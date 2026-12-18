@@ -299,7 +299,7 @@
     if (token === generation && running) send('tb:audio-end', { id });
   }
 
-  function queueAudio(blob) {
+  function playbackError(message) {\n    send('tb:playback-error', { reason: message });\n    status('Interpreter processing error: ' + message);\n  }\n\n  function queueAudio(blob) {
     if (!(blob instanceof Blob) || blob.size < 44) return;
     if (!running) {
       pendingAudio.push(blob);
@@ -368,7 +368,7 @@
         for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         queueAudio(new Blob([bytes], { type: transfer.mime }));
       } catch (error) {
-        status('Could not rebuild received audio: ' + (error && error.message || error));
+        playbackError('Could not rebuild received audio: ' + (error && error.message || error));
       }
     }
   }
