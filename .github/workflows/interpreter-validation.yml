@@ -6,6 +6,9 @@ on:
     paths:
       - 'index.html'
       - 'interpreter.js'
+      - 'piper-tts-worker.js'
+      - 'tts-smoke-test.html'
+      - 'tests/**'
       - '.github/workflows/interpreter-validation.yml'
   workflow_dispatch:
 
