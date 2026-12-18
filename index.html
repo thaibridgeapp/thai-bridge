@@ -449,7 +449,7 @@ if('serviceWorker' in navigator){
    if(script.includes("/offline-test-sw.js"))registration.unregister();
   });
  }).catch(()=>{});
- if('caches' in window)caches.keys().then(keys=>keys.filter(key=>key.startsWith("thai-bridge-offline-lab-")).forEach(key=>caches.delete(key))).catch(()=>{});
+ if('caches' in window)caches.keys().then(keys=>keys.filter(key=>key.startsWith("thai-bridge-offline-")||key.startsWith("offline-test-")).forEach(key=>caches.delete(key))).catch(()=>{});
 }
 
 updateCameraTools();
