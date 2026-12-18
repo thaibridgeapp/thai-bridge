@@ -8,6 +8,7 @@ const ENGLISH_VOICE = 'en_US-ljspeech-medium';
 
 let session = null;
 let initPromise = null;
+let lastProgressPercent = -5;
 
 function postStatus(message) {
   self.postMessage({ type: 'status', message });
@@ -23,14 +24,18 @@ async function initialize() {
     if (typeof piper.TtsSession !== 'function') {
       throw new Error('The Piper TTS package did not expose its TtsSession browser runtime.');
     }
+    lastProgressPercent = -5;
     session = await piper.TtsSession.create({
       voiceId: ENGLISH_VOICE,
       allowLocalModels: true,
       fallbackStrategy: 'cdn',
       progress: progress => {
         if (progress && progress.total > 0) {
-          postStatus('Downloading Piper English voice: ' +
-            Math.round(progress.loaded * 100 / progress.total) + '%');
+          const percent = Math.min(100, Math.floor(progress.loaded * 100 / progress.total));
+          if (percent === 100 || percent >= lastProgressPercent + 5) {
+            lastProgressPercent = percent;
+            postStatus('Downloading Piper English voice: ' + percent + '%');
+          }
         }
       },
       logger: message => postStatus('Piper: ' + message)
