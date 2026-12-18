@@ -5,7 +5,7 @@
 
 const PIPER_MODULE = 'https://esm.sh/piper-tts-web@1.1.2';
 const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/onnx/';
-const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/piper/';
+const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
 const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
 const CACHE_NAME = 'thai-bridge-piper-assets-v2';
 
