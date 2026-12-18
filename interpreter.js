@@ -37,6 +37,7 @@
   let report = null;
   let speaking = false;
   let remotePlayback = false;
+  let playbackConfirmed = false;
   let utteranceParts = [];
   let utteranceSamples = 0;
   let silenceSamples = 0;
@@ -338,6 +339,7 @@
   }
 
   function playbackError(message) {
+    playbackConfirmed = false;
     send('tb:playback-error', { reason: message });
     status('Interpreter processing error: ' + message);
   }
@@ -380,12 +382,13 @@
         sourceNode = context.createBufferSource();
         sourceNode.buffer = buffer;
         sourceNode.connect(context.destination);
-        sourceNode.onended = () => {
-          status('Translated audio playback confirmed.');
-          finish();
-        };
+        sourceNode.onended = finish;
         currentAudio = sourceNode;
         sourceNode.start(0);
+        if (!playbackConfirmed) {
+          playbackConfirmed = true;
+          status('Translated audio playback confirmed.');
+        }
       } catch (error) {
         playbackError('The receiving browser could not decode or play translated speech: ' + (error && error.message || error));
         finish();
@@ -580,6 +583,20 @@
         throw new Error('The Thai-to-English translation self-test failed.');
       }
       status('Both translation directions passed local self-tests.');
+      status('Testing speech generation from both translated phrases…');
+      const translatedThaiAudio = await thaiTts.synthesize(thaiTranslation);
+      const translatedEnglishAudio = await englishTts.generate(englishTranslation, ENGLISH_VOICE, 0);
+      if (!translatedThaiAudio || !(translatedThaiAudio.blob instanceof Blob) ||
+          translatedThaiAudio.blob.size < 44 || !translatedEnglishAudio ||
+          !(translatedEnglishAudio.file instanceof Blob) || translatedEnglishAudio.file.size < 44) {
+        throw new Error('The TTS engines could not generate audio from the translated phrases.');
+      }
+      const translatedThaiWav = await decodeWavBlob(translatedThaiAudio.blob);
+      const translatedEnglishWav = await decodeWavBlob(translatedEnglishAudio.file);
+      if (!translatedThaiWav.samples.length || !translatedEnglishWav.samples.length) {
+        throw new Error('A translated phrase produced an empty WAV audio stream.');
+      }
+      status('Both translated phrases generated valid English and Thai WAV audio.');
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       context = window.__tbAudioContext && window.__tbAudioContext.state !== 'closed'
         ? window.__tbAudioContext : new AudioContextClass();
@@ -608,6 +625,11 @@
 
   function receive(message) {
     if (!message || typeof message !== 'object') return;
+    if (message.type === 'tb:playback-error' ||
+        (message.type === 'tb:interpreter-status' && !message.ready)) {
+      playbackConfirmed = false;
+      return;
+    }
     if (message.type === 'tb:playback') {
       remotePlayback = !!message.active;
       if (remotePlayback) {
@@ -630,6 +652,7 @@
     starting = false;
     speaking = false;
     remotePlayback = false;
+    playbackConfirmed = false;
     utteranceParts = [];
     utteranceSamples = 0;
     silenceSamples = 0;
@@ -654,5 +677,8 @@
     inferenceQueue = Promise.resolve();
   }
 
-  window.ThaiBridgeInterpreter = { start, receive, stop };
+  window.ThaiBridgeInterpreter = {
+    start, receive, stop,
+    resetPlaybackConfirmation() { playbackConfirmed = false; }
+  };
 })();
