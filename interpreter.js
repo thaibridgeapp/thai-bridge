@@ -136,12 +136,15 @@
   }
 
   function enqueueUtterance(samples) {
-    if (!running || samples.length / (context ? context.sampleRate : 48000) * 1000 < MIN_UTTERANCE_MS) return;
+    const token = generation;
+    const sampleRate = context ? context.sampleRate : 48000;
+    if (!running || samples.length / sampleRate * 1000 < MIN_UTTERANCE_MS) return;
     inferenceQueue = inferenceQueue.then(async () => {
-      if (!running || !asr || !translate) return;
+      if (!running || token !== generation || !asr || !translate) return;
       status('Recognizing speech locally…');
-      const audio = resample(samples, context.sampleRate, 16000);
+      const audio = resample(samples, sampleRate, 16000);
       const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe' });
+      if (!running || token !== generation) return;
       const text = String(result && result.text || '').trim().replace(/\s+/g, ' ');
       if (!text || text.length < 2) return;
       const normalized = text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -157,6 +160,7 @@
         tgt_lang: targetLang,
         max_new_tokens: 128
       });
+      if (!running || token !== generation) return;
       const translated = String(resultTranslation && resultTranslation[0] &&
         (resultTranslation[0].translation_text || resultTranslation[0].generated_text) || '').trim();
       if (!translated) throw new Error('The translation model returned an empty result.');
