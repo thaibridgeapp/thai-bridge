@@ -307,7 +307,7 @@
       let binary = '';
       for (let i = 0; i < part.length; i++) binary += String.fromCharCode(part[i]);
       if (send('tb:audio-chunk', { id, index, data: btoa(binary) }) === false) throw new Error('PeerJS audio transfer was interrupted.');
-      await new Promise(resolve => setTimeout(resolve, 0));
+      await new Promise(resolve => setTimeout(resolve, 4));
     }
     if (token === generation && running) send('tb:audio-end', { id });
   }
@@ -382,7 +382,7 @@
     if (message.type === 'tb:audio-end') {
       audioTransfers.delete(message.id);
       if (transfer.received !== transfer.total || transfer.chunks.some(chunk => !chunk)) {
-        status('A translated audio transfer was incomplete and has been discarded.');
+        playbackError('A translated audio transfer was incomplete and has been discarded.');
         return;
       }
       try {
