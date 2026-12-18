@@ -25,6 +25,9 @@
   let generation = 0;
   let asr = null;
   let translate = null;
+  let transformersRuntime = null;
+  let detectedSourceLanguage = null;
+  let languageDetectionCount = 0;
   let thaiTts = null;
   let englishTts = null;
   let piperWorker = null;
@@ -285,6 +288,39 @@
     return { samples, sampleRate };
   }
 
+  async function detectWhisperLanguage(samples) {
+    if (!asr || !transformersRuntime) throw new Error('Whisper language detector is not ready.');
+    const features = await asr.processor(samples);
+    const generationConfig = asr.model.generation_config;
+    if (!features || !features.input_features || !generationConfig ||
+        !generationConfig.lang_to_id || !generationConfig.decoder_start_token_id) {
+      throw new Error('Whisper language detection metadata is unavailable.');
+    }
+    const decoderInputIds = new transformersRuntime.Tensor(
+      'int64',
+      BigInt64Array.from([BigInt(generationConfig.decoder_start_token_id)]),
+      [1, 1]
+    );
+    const output = await asr.model.forward({
+      input_features: features.input_features,
+      decoder_input_ids: decoderInputIds
+    });
+    const logits = output.logits[0][0].to('float32').data;
+    let bestScore = -Infinity;
+    let bestLanguage = null;
+    for (const [token, tokenId] of Object.entries(generationConfig.lang_to_id)) {
+      const score = logits[Number(tokenId)];
+      if (score > bestScore) {
+        bestScore = score;
+        bestLanguage = token.slice(2, -2);
+      }
+    }
+    if (bestLanguage !== 'en' && bestLanguage !== 'th') {
+      throw new Error('Whisper detected an unsupported language (' + bestLanguage + '). Speak English or Thai.');
+    }
+    return bestLanguage;
+  }
+
   function detectLanguage(text) {
     return /[\u0E00-\u0E7F]/.test(text) ? 'th' : 'en';
   }
@@ -443,9 +479,21 @@
     if (!running || samples.length / sampleRate * 1000 < MIN_UTTERANCE_MS) return;
     inferenceQueue = inferenceQueue.then(async () => {
       if (!running || token !== generation || !asr || !translate) return;
-      status('Recognizing speech locally…');
+      status('Detecting spoken language locally…');
       const audio = resample(samples, sampleRate, 16000);
-      const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe' });
+      if (!detectedSourceLanguage || languageDetectionCount >= 10) {
+        detectedSourceLanguage = await detectWhisperLanguage(audio);
+        languageDetectionCount = 0;
+      }
+      if (!running || token !== generation) return;
+      const sourceLang = detectedSourceLanguage;
+      languageDetectionCount++;
+      status('Recognizing ' + (sourceLang === 'th' ? 'Thai' : 'English') + ' speech locally…');
+      const result = await asr(audio, {
+        sampling_rate: 16000,
+        task: 'transcribe',
+        language: sourceLang === 'th' ? 'thai' : 'english'
+      });
       if (!running || token !== generation) return;
       const text = String(result && result.text || '').trim().replace(/\s+/g, ' ');
       if (!text || text.length < 2) return;
@@ -454,7 +502,6 @@
       if (normalized === lastSentText && now - lastSentAt < 9000) return;
       lastSentText = normalized;
       lastSentAt = now;
-      const sourceLang = detectLanguage(text);
       const targetLang = sourceLang === 'en' ? 'th' : 'en';
       status('Translating ' + (sourceLang === 'en' ? 'English to Thai' : 'Thai to English') + ' locally…');
       const resultTranslation = await translate(text, {
@@ -531,6 +578,7 @@
       if (token !== generation) return;
       status('Loading local Whisper Tiny speech recognition…');
       const transformers = await import(TRANSFORMERS_URL);
+      transformersRuntime = transformers;
       transformers.env.allowLocalModels = false;
       transformers.env.useBrowserCache = true;
       transformers.env.useFS = false;
@@ -556,15 +604,25 @@
       const ttsChecks = await initializeTts(token);
       if (token !== generation) return;
       status('Testing English and Thai speech recognition locally…');
-      const thaiAsrCheck = await asr(resample(ttsChecks.thaiCheck.audio, ttsChecks.thaiCheck.sampleRate, 16000), {
+      const thaiSamples = resample(ttsChecks.thaiCheck.audio, ttsChecks.thaiCheck.sampleRate, 16000);
+      const thaiDetectedLanguage = await detectWhisperLanguage(thaiSamples);
+      if (thaiDetectedLanguage !== 'th') {
+        throw new Error('Whisper did not automatically identify the Thai test audio.');
+      }
+      const thaiAsrCheck = await asr(thaiSamples, {
         sampling_rate: 16000, task: 'transcribe', language: 'thai'
       });
       if (!/[\u0E00-\u0E7F]/.test(String(thaiAsrCheck && thaiAsrCheck.text || ''))) {
         throw new Error('The Thai speech recognition self-test did not return Thai text.');
       }
       const englishWav = await decodeWavBlob(ttsChecks.englishCheck.file);
-      const englishAsrCheck = await asr(resample(englishWav.samples, englishWav.sampleRate, 16000), {
-        sampling_rate: 16000, task: 'transcribe'
+      const englishSamples = resample(englishWav.samples, englishWav.sampleRate, 16000);
+      const englishDetectedLanguage = await detectWhisperLanguage(englishSamples);
+      if (englishDetectedLanguage !== 'en') {
+        throw new Error('Whisper did not automatically identify the English test audio.');
+      }
+      const englishAsrCheck = await asr(englishSamples, {
+        sampling_rate: 16000, task: 'transcribe', language: 'english'
       });
       if (!String(englishAsrCheck && englishAsrCheck.text || '').trim() ||
           /[\u0E00-\u0E7F]/.test(String(englishAsrCheck.text || ''))) {
@@ -653,6 +711,8 @@
     speaking = false;
     remotePlayback = false;
     playbackConfirmed = false;
+    detectedSourceLanguage = null;
+    languageDetectionCount = 0;
     utteranceParts = [];
     utteranceSamples = 0;
     silenceSamples = 0;
@@ -674,6 +734,7 @@
     thaiModelObjectUrls = [];
     processor = source = muteGain = context = null;
     asr = translate = thaiTts = englishTts = null;
+    transformersRuntime = null;
     inferenceQueue = Promise.resolve();
   }
 
