@@ -57,7 +57,8 @@ jobs:
           grep -q 'tb:playback-error' interpreter.js
           grep -q 'remoteVideo.muted' index.html
           grep -q 'tb:audio-chunk' interpreter.js
-          grep -q 'Xenova/whisper-tiny' interpreter.js
+          grep -q 'Xenova/whisper-base' interpreter.js
+          grep -q 'detectWhisperLanguage' interpreter.js
           grep -q 'Xenova/m2m100_418M' interpreter.js
           grep -q 'paradee_thai_int8.onnx' interpreter.js
           grep -q 'en_US-ljspeech-medium' interpreter.js
