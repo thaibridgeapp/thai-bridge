@@ -44,19 +44,6 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 .remote-tile,.local-tile{position:relative;inset:auto;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:20px;z-index:0;border:1px solid rgba(255,255,255,.78);box-shadow:0 12px 32px rgba(35,48,75,.16)}
 .video-tile video{width:100%;height:100%;display:block;object-fit:contain;object-position:center;background:#101827;border-radius:19px}
 .video-label{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.76);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);color:#435273;padding:6px 10px;border-radius:10px;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(52,73,117,.1)}
-.translation-panel{position:relative;z-index:2;flex:0 0 clamp(150px,27dvh,250px);min-height:130px;max-height:34dvh;background:rgba(255,255,255,.94);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid rgba(255,255,255,.96);box-shadow:0 12px 30px rgba(86,111,164,.13),inset 0 1px 0 #fff;border-radius:20px;padding:11px 13px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
-.translation-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:800;color:#394867}
-.translation-actions{display:flex;gap:6px}
-.translation-actions button{padding:7px 11px;font-size:11px;border-radius:10px;background:rgba(232,238,251,.92);border:1px solid rgba(179,193,226,.5);color:#56678f}
-.translation-actions button.primary{background:linear-gradient(135deg,#829bf3,#8a83e9);color:white;border-color:rgba(255,255,255,.7);box-shadow:0 5px 12px rgba(111,130,225,.18)}
-#captions{font-size:13px;font-weight:550;line-height:1.42;color:#34415d;white-space:normal;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;overflow-wrap:anywhere;min-height:0;flex:1;scrollbar-width:thin;scroll-padding-block:8px}
-.caption-item{padding:5px 8px;margin:3px 0;border-radius:10px;background:rgba(239,244,255,.72);border:1px solid rgba(220,229,248,.7)}
-.caption-meta{font-size:10px;font-weight:800;color:#7a88a5;margin-bottom:2px}
-.caption-original{color:#34415d}
-.caption-translated{color:#5269a4;margin-top:2px}
-.caption-pending{color:#8995aa;font-style:italic}
-#liveTranscript{font-size:11px;line-height:1.3;color:#7d89a1;min-height:13px;max-height:28px;overflow:hidden}
-#callStatus{font-size:11px;color:#7d89a1;min-height:14px;line-height:1.2}
 .invite-row{display:flex;gap:7px;align-items:center}
 .invite-row input{margin:0;min-width:0;flex:1;min-height:38px;padding:8px 11px;font-size:11px}
 .invite-row button{padding:8px 11px;font-size:11px;background:rgba(255,255,255,.78);color:#56678f;border:1px solid rgba(255,255,255,.9);box-shadow:0 5px 14px rgba(85,111,161,.1)}
@@ -71,7 +58,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
  .call-shell{gap:5px}
  .call-header{min-height:28px}
  .video-tile{border-radius:16px}.video-tile video{border-radius:15px}
- .translation-panel{flex-basis:clamp(125px,25dvh,190px);min-height:118px;max-height:30dvh;padding:7px 9px}
+
  .control{height:51px;width:60px}
  .control.end{width:74px}
  #captions{font-size:12px}
@@ -79,7 +66,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 @media(min-width:700px){
  #callView{padding-left:24px;padding-right:24px}
  .video-grid{max-height:none}
- .translation-panel{flex-basis:clamp(170px,24dvh,260px);max-height:32dvh}
+
 }
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
@@ -146,15 +133,6 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
     <span class="video-label">You</span>
    </div>
   </div>
-  <section class="translation-panel" aria-label="Live interpreter subtitles">
-   <div class="translation-heading">
-    <span>Two-way interpreter</span>
-    <span id="interpreterState" class="small">Starts automatically after both participants connect</span>
-   </div>
-   <div id="liveTranscript" aria-live="polite"></div>
-   <div id="captions" aria-live="polite">Conversation subtitles will appear here.</div>
-   <div id="callStatus" role="status" aria-live="polite">Waiting for the other person to join.</div>
-  </section>
  </main>
  <nav class="bottom-controls" aria-label="Call controls">
   <button class="control" id="micButton" onclick="toggleMicrophone()" aria-label="Mute microphone">
@@ -174,15 +152,13 @@ let peer=null, localStream=null, dataConnection=null, mediaCall=null, recognitio
 let active=false, ending=false, role="", roomId="", language="en";
 let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
-let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null, dataReconnectTimer=null;
+let recognitionRestartTimer=null, dataReconnectTimer=null;
 let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
 let translationQueue=Promise.resolve(), translationCooldownUntil=0;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
 const callStatus=document.getElementById("callStatus");
-const captions=document.getElementById("captions");
-const liveTranscript=document.getElementById("liveTranscript");
 const localVideo=document.getElementById("localVideo");
 const remoteVideo=document.getElementById("remoteVideo");
 const connectionState=document.getElementById("connectionState");
@@ -199,8 +175,8 @@ function detectTranscriptLanguage(text,fallback){
  if(latin>0&&latin>thai)return "en";
  return fallback;
 }
-function setInterpreterState(message){const el=document.getElementById("interpreterState");if(el)el.textContent=message;}
-function callMessage(message){callStatus.textContent=message;}
+function setInterpreterState(message){console.debug("[Thai Bridge interpreter]",message);}
+function callMessage(message){console.debug("[Thai Bridge]",message);}
 function showCall(){
  setupView.style.display="none";
  callView.style.display="block";
@@ -276,8 +252,6 @@ function setupData(conn){
   if(!message||typeof message!=="object")return;
   if(message.type==="speech"&&typeof message.text==="string"&&typeof message.id==="string"){
    translationQueue=translationQueue.then(()=>handleIncomingSpeech(message)).catch(()=>callMessage("Interpreter processing failed. The video call remains active."));
-  }else if(message.type==="translation"&&typeof message.id==="string"&&typeof message.text==="string"){
-   updateCaptionTranslation(message.id,message.text);
   }else if(message.type==="hangup"){
    finishCall(false,"The other person ended the call.");
   }
@@ -310,8 +284,7 @@ function invitationUrl(id){
 function resetCallUi(){
  localVideo.srcObject=null;remoteVideo.srcObject=null;
  document.getElementById("callInviteRow").classList.add("hidden");
- captions.replaceChildren();liveTranscript.textContent="";
- captionEntries.clear();captionHistory.clear();recentFinals.clear();
+ recentFinals.clear();
  setInterpreterState("Starts automatically after both participants connect");
  setConnection("Call ended");
 }
@@ -439,44 +412,6 @@ function makeCaptionId(){
  captionSequence++;
  return "cap-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)+"-"+captionSequence;
 }
-function renderCaption(entry){
- let node=captionEntries.get(entry.id);
- if(!node){
-  node=document.createElement("div");
-  node.className="caption-item";
-  node.dataset.captionId=entry.id;
-  const meta=document.createElement("div");meta.className="caption-meta";
-  const original=document.createElement("div");original.className="caption-original";
-  const translated=document.createElement("div");translated.className="caption-translated";
-  node.append(meta,original,translated);
-  captionEntries.set(entry.id,node);
-  captions.prepend(node);
-  captions.scrollTop=0;
- }
- node.children[0].textContent=entry.speaker+" · "+(entry.from==="en"?"English":"Thai");
- node.children[1].textContent=entry.original;
- node.children[2].textContent=entry.translation||"Translating…";
- node.children[2].classList.toggle("caption-pending",!entry.translation);
-}
-function addCaption(id,speaker,from,original,translation=""){
- const entry=captionHistory.get(id);
- if(entry){
-  entry.original=original||entry.original;
-  entry.translation=translation||entry.translation;
-  renderCaption(entry);
-  return;
- }
- const item={id,speaker,from,original,translation};
- captionHistory.set(id,item);
- renderCaption(item);
-}
-function updateCaptionTranslation(id,translation){
- const entry=captionHistory.get(id);
- if(!entry)return;
- entry.translation=translation;
- renderCaption(entry);
-}
-function showLiveTranscript(text){liveTranscript.textContent=text?("Hearing: "+text):"";}
 function isDuplicateFinal(text){
  const key=text.toLocaleLowerCase().replace(/\s+/g," ").trim();
  const now=Date.now();
@@ -486,21 +421,12 @@ function isDuplicateFinal(text){
  return false;
 }
 function restartRecognition(delay=500){
- if(!active||ending||ttsSpeaking||recognitionPausedForTts||!recognition)return;
+ if(!active||ending||!recognition)return;
  if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);
  recognitionRestartTimer=setTimeout(()=>{
-  if(!active||ending||ttsSpeaking||recognitionPausedForTts||!recognition)return;
+  if(!active||ending||!recognition)return;
   try{recognition.start();}catch{}
  },delay);
-}
-function pauseRecognitionForTts(){
- if(!active||!recognition||ttsSpeaking)return;
- ttsSpeaking=true;recognitionPausedForTts=true;
- try{recognition.stop();}catch{}
-}
-function resumeRecognitionAfterTts(){
- ttsSpeaking=false;recognitionPausedForTts=false;
- restartRecognition(650);
 }
 async function requestTranslation(text,from){
  if(Date.now()<translationCooldownUntil)throw new Error("MyMemory is cooling down after a quota or rate limit response.");
@@ -542,35 +468,8 @@ async function handleIncomingSpeech(message){
  const from=message.from==="en"?"en":"th";
  const original=message.text.trim();
  if(!original)return;
- addCaption(message.id,"Other person",from,original);
- try{
-  const translated=await requestTranslation(original,from);
-  updateCaptionTranslation(message.id,translated);
-  if(dataConnection?.open)dataConnection.send({type:"translation",id:message.id,text:translated});
-  if(active)playTranslatedVoice(translated,from==="en"?"th":"en");
- }catch(error){
-  updateCaptionTranslation(message.id,"Translation unavailable. "+error.message);
-  callMessage("Speech received, but translation failed. Check the connection and try again.");
- }
-}
-function playTranslatedVoice(text,target){
- if(!active||!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){
-  if(active)callMessage("Text translation is ready, but speech playback is not supported here.");
-  return;
- }
- try{
-  pauseRecognitionForTts();
-  const utterance=new SpeechSynthesisUtterance(text);
-  utterance.lang=target==="th"?"th-TH":"en-US";
-  utterance.rate=1;
-  utterance.onend=()=>{if(!speechSynthesis.pending&&!speechSynthesis.speaking)resumeRecognitionAfterTts();};
-  utterance.onerror=()=>{if(!speechSynthesis.pending&&!speechSynthesis.speaking)resumeRecognitionAfterTts();};
-  speechSynthesis.speak(utterance);
-  callMessage("Translated voice is playing on this device.");
- }catch{
-  resumeRecognitionAfterTts();
-  callMessage("The browser could not play the translated voice.");
- }
+ try{const translated=await requestTranslation(original,from);console.debug("[Thai Bridge] Internal translation prepared",from==="en"?"English to Thai":"Thai to English",translated.length+" characters");}
+ catch(error){console.warn("[Thai Bridge] Internal translation failed",error.message);}
 }
 function startTranslation(){
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -596,13 +495,10 @@ function startTranslation(){
      try{recognition.stop();}catch{}
     }
     const id=makeCaptionId();
-    addCaption(id,"You",detected,phrase);
-    showLiveTranscript("");
     if(dataConnection?.open)dataConnection.send({type:"speech",id,text:phrase,from:detected});
     else callMessage("Speech recognized, but the interpreter connection is interrupted.");
    }else interim+=phrase+" ";
   }
-  if(interim)showLiveTranscript(interim.trim());
  };
  recognition.onerror=event=>{
   if(["not-allowed","service-not-allowed","audio-capture","language-not-supported"].includes(event.error)){
@@ -613,7 +509,7 @@ function startTranslation(){
   }else if(event.error==="network")callMessage("Speech recognition network error. Retrying automatically.");
   else if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+".");
  };
- recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(900);};
+ recognition.onend=()=>{if(active&&!ending)restartRecognition(900);};
  try{recognition.start();callMessage("Interpreter started automatically. Initial recognition language: "+(language==="th"?"Thai":"English")+".");}
  catch{active=false;setInterpreterState("Could not start recognition");callMessage("Could not start speech recognition. Check browser permission and support.");}
 }
@@ -623,20 +519,19 @@ function maybeStartTranslation(){
 }
 
 function stopTranslation(){
- active=false;ttsSpeaking=false;recognitionPausedForTts=false;
+ active=false;
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
- if("speechSynthesis" in window)speechSynthesis.cancel();
- showLiveTranscript("");
+
  setInterpreterState("Interpreter stopped");
 }
 
 function cleanupResources(){
- active=false;ttsSpeaking=false;recognitionPausedForTts=false;
+ active=false;
  if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
- if("speechSynthesis" in window)speechSynthesis.cancel();
+
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
  if(dataConnection){const conn=dataConnection;dataConnection=null;try{conn.close();}catch{}}
  if(peer){const currentPeer=peer;peer=null;try{currentPeer.destroy();}catch{}}
