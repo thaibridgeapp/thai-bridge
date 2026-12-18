@@ -105,9 +105,6 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
       worker.postMessage({ type: 'generate', id, text: 'Hello. This is an English voice generation test.', voice: 'en_US-ljspeech-medium', speaker: 0 });
     });
     await withTimeout(validateWav(english, 'English Piper'), 60000, 'English WAV validation');
-    worker.postMessage({ type: 'dispose' });
-    worker.terminate();
-
     say('MakHam Thai: loading ONNX Runtime Web');
     await new Promise((resolve, reject) => {
       const script = document.createElement('script');
@@ -311,9 +308,31 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
     assert(!!String(thToEn[0]?.translation_text || '').trim() &&
       !/[\u0E00-\u0E7F]/.test(String(thToEn[0]?.translation_text || '')),
       'M2M100 translated Thai to English');
+    say('TTS from translated text: generating actual English and Thai output');
+    const translatedThaiText = String(enToTh[0]?.translation_text || '').trim();
+    const translatedEnglishText = String(thToEn[0]?.translation_text || '').trim();
+    const translatedThaiAudio = await withTimeout(thaiTts.synthesize(translatedThaiText), 180000, 'Translated Thai speech generation');
+    await withTimeout(validateWav(translatedThaiAudio.blob, 'Translated Thai TTS'), 60000, 'Translated Thai WAV validation');
+    const translatedEnglishAudio = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Translated English Piper generation timed out')), 180000);
+      const id = 2;
+      const handler = event => {
+        const msg = event.data || {};
+        if (msg.type === 'status') say(msg.message);
+        if (msg.id !== id) return;
+        if (msg.type === 'generated') { clearTimeout(timer); worker.removeEventListener('message', handler); resolve(msg.file); }
+        if (msg.type === 'request-error') { clearTimeout(timer); worker.removeEventListener('message', handler); reject(new Error(msg.error)); }
+      };
+      worker.addEventListener('message', handler);
+      worker.postMessage({ type: 'generate', id, text: translatedEnglishText });
+    });
+    await withTimeout(validateWav(translatedEnglishAudio, 'Translated English Piper'), 60000, 'Translated English WAV validation');
+    say('Both translated phrases generated and played through their target-language TTS engines');
+    worker.postMessage({ type: 'dispose' });
+    worker.terminate();
     try { await thaiTts.session.release(); } catch (_) {}
     window.__ttsResult = result;
-    say('PASS: both voice models generated and browser-decoded real audio');
+    say('PASS: English and Thai TTS, Whisper ASR, M2M100 translation, translated-phrase TTS, and bidirectional PeerJS audio passed');
   } catch (error) {
     result.errors.push(error && error.stack || String(error));
     window.__ttsResult = result;
@@ -324,10 +343,10 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
 try {
   const response = await page.goto('http://127.0.0.1:4173/tts-smoke-test.html', { waitUntil: 'domcontentloaded' });
   if (!response || response.status() !== 200) throw new Error('Voice test page did not load successfully. HTTP ' + (response && response.status()));
-  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS:')), null, { timeout: 1800000 });
+  await page.waitForFunction(() => window.__ttsResult?.errors?.length || window.__ttsResult?.tests?.some(x => x.startsWith('PASS: English and Thai TTS, Whisper ASR')), null, { timeout: 1800000 });
   const result = await page.evaluate(() => window.__ttsResult);
   console.log(JSON.stringify({ result, browserErrors: errors }, null, 2));
-  if (result.errors.length || !result.tests.some(x => x.startsWith('PASS:')) || errors.some(x => x.startsWith('pageerror:'))) {
+  if (result.errors.length || !result.tests.some(x => x.startsWith('PASS: English and Thai TTS, Whisper ASR')) || errors.some(x => x.startsWith('pageerror:'))) {
     process.exitCode = 1;
   }
 } finally {
