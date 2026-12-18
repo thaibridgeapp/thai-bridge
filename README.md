@@ -8,7 +8,7 @@ PeerJS video calling with an experimental, fully local English and Thai voice in
 - Whisper Tiny recognizes English or Thai locally.
 - M2M100 translates locally in both directions.
 - Thai speech is generated with MakHamTTS Paradee INT8 ONNX.
-- English speech is generated with Piper TTS using the public-domain LJSpeech medium voice. Piper runs in a dedicated browser Web Worker, with its ONNX Runtime Web files loaded from the Piper package and eSpeak NG WASM/data files loaded from the published @diffusionstudio/piper-wasm package.
+- English speech is generated with Piper TTS using the public-domain LJSpeech medium voice. Piper runs in a dedicated browser Web Worker using @realtimex/piper-tts-web 1.1.1 (MIT). It uses ONNX Runtime Web 1.22.0, the published @diffusionstudio/piper-wasm eSpeak NG WASM/data assets, and stores the downloaded voice model in browser OPFS where supported.
 - The generated WAV audio is sent in ordered, small chunks over the existing PeerJS data connection. The receiving device rebuilds the WAV and plays it through the Web Audio API. The call unlocks audio output from the initial call-start gesture to reduce mobile autoplay blocks.
 - The call does not display translation subtitles or conversation history.
 
@@ -24,7 +24,7 @@ No paid inference API, API key, subscription or usage-credit service is used. Pu
 | English speech | Piper en_US-ljspeech-medium | Public-domain voice data; MIT Piper runtime; eSpeak NG phonemizer GPL-3.0-or-later |
 | Call transport | PeerJS | MIT |
 
-The official Piper Thai TSync2 voice is not used because its training data license is CC BY-NC-SA 3.0, which is non-commercial. MakHamTTS is used for Thai speech instead because its model is Apache-2.0. Piper's English LJSpeech voice model is about 63.5 MB. The Thai MakHam ONNX model is about 8.46 MB, with an additional 3.2 MB pronunciation dictionary. Piper also needs the eSpeak data bundle (about 18 MB) and ONNX/eSpeak WASM runtime files. The Piper browser phonemizer includes eSpeak NG under GPL-3.0-or-later, so the corresponding source and license must remain available with any distribution.
+The official Piper Thai TSync2 voice is not used because its training data license is CC BY-NC-SA 3.0, which is non-commercial. MakHamTTS is used for Thai speech instead because its model is Apache-2.0. Piper's English LJSpeech voice model is about 63.5 MB. The Thai MakHam ONNX model is about 8.46 MB, with an additional 3.2 MB pronunciation dictionary. Piper also needs the eSpeak data bundle (about 18 MB) and ONNX/eSpeak WASM runtime files. The browser runtime uses the public OPFS storage API for model persistence; if OPFS is unavailable, the voice download still has to be fetched again on a later visit. The Piper browser phonemizer includes eSpeak NG under GPL-3.0-or-later, so the corresponding source and license must remain available with any distribution.
 
 ## Device limits
 
