@@ -34,7 +34,7 @@ The models are downloaded on first use and cached where browser storage permits.
 
 ## Verification
 
-GitHub Actions checks JavaScript syntax and the required integration points on each relevant push. These checks do not prove model inference, voice quality, two-device audio transfer or mobile browser compatibility. Those require real browser/device tests.
+On a compatible device, startup self-tests load both voice engines, synthesize short English and Thai samples, run Whisper against those generated samples, and test both translation directions. These are model smoke tests using generated speech, not a substitute for testing natural human microphone speech. GitHub Actions separately checks JavaScript syntax and required integration points. Two-device audio transfer, voice quality and mobile browser compatibility still require real browser/device tests.
 
 ## Attribution
 
