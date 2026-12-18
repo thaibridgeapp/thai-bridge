@@ -39,12 +39,10 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 .call-header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;padding:0 4px}
 .call-header strong{font-size:17px;font-weight:800;letter-spacing:-.025em;color:#344361}
 .connection-state{font-size:11px;color:#71809e;text-align:right;background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);padding:7px 10px;border-radius:20px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-.video-grid{position:relative;flex:1;min-height:0;width:100%;max-height:none;perspective:none;isolation:isolate}
-.video-tile{position:absolute;min-width:0;min-height:0;overflow:hidden;background:#101827;border:1px solid rgba(255,255,255,.78);box-shadow:0 12px 32px rgba(35,48,75,.2);transform:none}
-.remote-tile{inset:0;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:22px;z-index:0}
-.local-tile{z-index:2;top:12px;right:12px;left:auto;bottom:auto;width:min(34%,160px);height:auto;max-height:27vh;aspect-ratio:4/3;border-radius:18px;border:2px solid rgba(255,255,255,.95);box-shadow:0 10px 28px rgba(15,24,43,.3)}
-.video-tile video{width:100%;height:100%;display:block;object-fit:contain;object-position:center;background:#101827}
-.local-tile video{border-radius:16px}
+.video-grid{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:minmax(0,1fr);gap:10px;flex:1;min-height:0;width:100%;max-height:none;perspective:none;isolation:isolate}
+.video-tile{position:relative;inset:auto;width:100%;height:100%;min-width:0;min-height:0;max-height:none;aspect-ratio:auto;overflow:hidden;background:#101827;border:1px solid rgba(255,255,255,.78);border-radius:20px;box-shadow:0 12px 32px rgba(35,48,75,.16);transform:none}
+.remote-tile,.local-tile{position:relative;inset:auto;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:20px;z-index:0;border:1px solid rgba(255,255,255,.78);box-shadow:0 12px 32px rgba(35,48,75,.16)}
+.video-tile video{width:100%;height:100%;display:block;object-fit:contain;object-position:center;background:#101827;border-radius:19px}
 .video-label{position:absolute;left:10px;bottom:10px;background:rgba(255,255,255,.76);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.9);color:#435273;padding:6px 10px;border-radius:10px;font-size:11px;font-weight:700;box-shadow:0 4px 12px rgba(52,73,117,.1)}
 .translation-panel{flex:none;min-height:88px;max-height:112px;background:rgba(255,255,255,.76);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid rgba(255,255,255,.92);box-shadow:0 12px 30px rgba(86,111,164,.13),inset 0 1px 0 #fff;border-radius:20px;padding:11px 13px;overflow:hidden;display:flex;flex-direction:column;gap:6px}
 .translation-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;font-weight:800;color:#394867}
@@ -66,7 +64,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
  #callView{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
  .call-shell{gap:5px}
  .call-header{min-height:28px}
- .local-tile{top:8px;right:8px;width:min(36%,138px);max-height:24vh;border-radius:15px}
+ .video-tile{border-radius:16px}.video-tile video{border-radius:15px}
  .translation-panel{min-height:72px;max-height:90px;padding:6px 9px}
  .control{height:51px;width:60px}
  .control.end{width:74px}
@@ -74,7 +72,7 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 }
 @media(min-width:700px){
  #callView{padding-left:24px;padding-right:24px}
- .video-grid{max-height:calc(100% - 178px)}
+ .video-grid{max-height:none}
 }
 @media(prefers-reduced-motion:reduce){
  *,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
@@ -199,13 +197,7 @@ function showSetup(){
  setupView.style.display="block";
 }
 function setConnection(message){connectionState.textContent=message;}
-function syncVideoAspect(video){
- const tile=video?.parentElement;
- if(!tile||!video.videoWidth||!video.videoHeight)return;
- tile.style.aspectRatio=video.videoWidth+"/"+video.videoHeight;
-}
-localVideo.addEventListener("loadedmetadata",()=>syncVideoAspect(localVideo));
-remoteVideo.addEventListener("loadedmetadata",()=>syncVideoAspect(remoteVideo));
+// Keep participant panels equal-sized. Video pixels are contained inside each panel.
 
 async function getMedia(){
  if(!navigator.mediaDevices?.getUserMedia){
