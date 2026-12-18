@@ -264,7 +264,7 @@ function setupData(conn){
     dataReconnectTimer=setTimeout(()=>{
      dataReconnectTimer=null;
      if(!ending&&peer&&(!dataConnection||!dataConnection.open)){
-      try{setupData(peer.connect(roomId));}catch{callMessage("Interpreter reconnect failed. Try turning the interpreter off and on.");}
+      try{setupData(peer.connect(roomId));}catch{callMessage("Interpreter connection could not be restored.");}
      }
     },1200);
    }
