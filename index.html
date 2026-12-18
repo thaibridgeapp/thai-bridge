@@ -49,7 +49,13 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
 .translation-actions{display:flex;gap:6px}
 .translation-actions button{padding:7px 11px;font-size:11px;border-radius:10px;background:rgba(232,238,251,.92);border:1px solid rgba(179,193,226,.5);color:#56678f}
 .translation-actions button.primary{background:linear-gradient(135deg,#829bf3,#8a83e9);color:white;border-color:rgba(255,255,255,.7);box-shadow:0 5px 12px rgba(111,130,225,.18)}
-#captions{font-size:14px;font-weight:550;line-height:1.48;color:#34415d;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere}
+#captions{font-size:13px;font-weight:550;line-height:1.42;color:#34415d;white-space:normal;overflow:auto;overflow-wrap:anywhere;min-height:0;flex:1;scrollbar-width:thin}
+.caption-item{padding:5px 8px;margin:3px 0;border-radius:10px;background:rgba(239,244,255,.72);border:1px solid rgba(220,229,248,.7)}
+.caption-meta{font-size:10px;font-weight:800;color:#7a88a5;margin-bottom:2px}
+.caption-original{color:#34415d}
+.caption-translated{color:#5269a4;margin-top:2px}
+.caption-pending{color:#8995aa;font-style:italic}
+#liveTranscript{font-size:11px;line-height:1.3;color:#7d89a1;min-height:13px;max-height:28px;overflow:hidden}
 #callStatus{font-size:11px;color:#7d89a1;min-height:14px;line-height:1.2}
 .invite-row{display:flex;gap:7px;align-items:center}
 .invite-row input{margin:0;min-width:0;flex:1;min-height:38px;padding:8px 11px;font-size:11px}
@@ -147,15 +153,16 @@ select:focus,input:focus{border-color:#8ba5f2;box-shadow:0 0 0 3px rgba(121,151,
     <span class="video-label">You</span>
    </div>
   </div>
-  <section class="translation-panel" aria-label="Live translated subtitles">
+  <section class="translation-panel" aria-label="Live interpreter subtitles">
    <div class="translation-heading">
-    <span>Live translation</span>
+    <span>Two-way interpreter</span>
     <div class="translation-actions">
-     <button class="primary" id="translationStart" onclick="startTranslation()">Start</button>
-     <button id="translationStop" onclick="stopTranslation()" disabled>Stop</button>
+     <button class="primary" id="translationStart" onclick="startTranslation()">Interpreter ON</button>
+     <button id="translationStop" onclick="stopTranslation()" disabled>OFF</button>
     </div>
    </div>
-   <div id="captions" aria-live="polite">Translated subtitles will appear here.</div>
+   <div id="liveTranscript" aria-live="polite"></div>
+   <div id="captions" aria-live="polite">Conversation subtitles will appear here.</div>
    <div id="callStatus" role="status" aria-live="polite">Waiting for the other person to join.</div>
   </section>
  </main>
@@ -177,11 +184,15 @@ let peer=null, localStream=null, dataConnection=null, mediaCall=null, recognitio
 let active=false, ending=false, role="", roomId="", language="en";
 let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
+let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null;
+let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map();
+const MAX_CAPTIONS=45;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
 const callStatus=document.getElementById("callStatus");
 const captions=document.getElementById("captions");
+const liveTranscript=document.getElementById("liveTranscript");
 const localVideo=document.getElementById("localVideo");
 const remoteVideo=document.getElementById("remoteVideo");
 const connectionState=document.getElementById("connectionState");
@@ -244,8 +255,10 @@ function setupData(conn){
  });
  conn.on("data",async message=>{
   if(!message||typeof message!=="object")return;
-  if(message.type==="speech"&&typeof message.text==="string"){
-   await translateIncoming(message.text,message.from);
+  if(message.type==="speech"&&typeof message.text==="string"&&typeof message.id==="string"){
+   await handleIncomingSpeech(message);
+  }else if(message.type==="translation"&&typeof message.id==="string"&&typeof message.text==="string"){
+   updateCaptionTranslation(message.id,message.text);
   }else if(message.type==="hangup"){
    finishCall(false,"The other person ended the call.");
   }
@@ -268,7 +281,8 @@ function resetCallUi(){
  document.getElementById("callInviteRow").classList.add("hidden");
  document.getElementById("translationStart").disabled=false;
  document.getElementById("translationStop").disabled=true;
- captions.textContent="Translated subtitles will appear here.";
+ captions.replaceChildren();liveTranscript.textContent="";
+ captionEntries.clear();captionHistory.clear();recentFinals.clear();
  setConnection("Call ended");
 }
 
@@ -381,67 +395,170 @@ function updateCameraTools(){
 }
 function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 
+function makeCaptionId(){
+ captionSequence++;
+ return "cap-"+Date.now()+"-"+captionSequence;
+}
+function renderCaption(entry){
+ let node=captionEntries.get(entry.id);
+ if(!node){
+  node=document.createElement("div");
+  node.className="caption-item";
+  node.dataset.captionId=entry.id;
+  const meta=document.createElement("div");meta.className="caption-meta";
+  const original=document.createElement("div");original.className="caption-original";
+  const translated=document.createElement("div");translated.className="caption-translated";
+  node.append(meta,original,translated);
+  captionEntries.set(entry.id,node);
+  captions.prepend(node);
+ }
+ node.children[0].textContent=entry.speaker+" · "+(entry.from==="en"?"English":"Thai");
+ node.children[1].textContent=entry.original;
+ node.children[2].textContent=entry.translation||"Translating…";
+ node.children[2].classList.toggle("caption-pending",!entry.translation);
+ while(captions.children.length>MAX_CAPTIONS){
+  const last=captions.lastElementChild;
+  if(last){captionEntries.delete(last.dataset.captionId);captionHistory.delete(last.dataset.captionId);last.remove();}
+ }
+}
+function addCaption(id,speaker,from,original,translation=""){
+ const entry=captionHistory.get(id);
+ if(entry){
+  entry.original=original||entry.original;
+  entry.translation=translation||entry.translation;
+  renderCaption(entry);
+  return;
+ }
+ const item={id,speaker,from,original,translation};
+ captionHistory.set(id,item);
+ renderCaption(item);
+}
+function updateCaptionTranslation(id,translation){
+ const entry=captionHistory.get(id);
+ if(!entry)return;
+ entry.translation=translation;
+ renderCaption(entry);
+}
+function showLiveTranscript(text){liveTranscript.textContent=text?("Hearing: "+text):"";}
+function isDuplicateFinal(text){
+ const key=text.toLocaleLowerCase().replace(/\\s+/g," ").trim();
+ const now=Date.now();
+ for(const [value,time] of recentFinals){if(now-time>3500)recentFinals.delete(value);}
+ if(recentFinals.has(key))return true;
+ recentFinals.set(key,now);
+ return false;
+}
+function restartRecognition(delay=500){
+ if(!active||ending||ttsSpeaking||recognitionPausedForTts||!recognition)return;
+ if(recognitionRestartTimer)clearTimeout(recognitionRestartTimer);
+ recognitionRestartTimer=setTimeout(()=>{
+  if(!active||ending||ttsSpeaking||recognitionPausedForTts||!recognition)return;
+  try{recognition.start();}catch{}
+ },delay);
+}
+function pauseRecognitionForTts(){
+ if(!active||!recognition||ttsSpeaking)return;
+ ttsSpeaking=true;recognitionPausedForTts=true;
+ try{recognition.stop();}catch{}
+}
+function resumeRecognitionAfterTts(){
+ ttsSpeaking=false;recognitionPausedForTts=false;
+ restartRecognition(650);
+}
+async function requestTranslation(text,from){
+ const source=from==="en"?"en":"th";
+ const target=source==="en"?"th":"en";
+ const url="https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+source+"|"+target;
+ const response=await fetch(url);
+ if(!response.ok)throw new Error("Translation service returned HTTP "+response.status);
+ const data=await response.json();
+ if(Number(data.responseStatus)!==200||!data.responseData?.translatedText)throw new Error("Translation service could not translate this sentence.");
+ return data.responseData.translatedText;
+}
+async function handleIncomingSpeech(message){
+ const from=message.from==="en"?"en":"th";
+ const original=message.text.trim();
+ if(!original)return;
+ addCaption(message.id,"Other person",from,original);
+ try{
+  const translated=await requestTranslation(original,from);
+  updateCaptionTranslation(message.id,translated);
+  if(dataConnection?.open)dataConnection.send({type:"translation",id:message.id,text:translated});
+  if(active)playTranslatedVoice(translated,from==="en"?"th":"en");
+ }catch(error){
+  updateCaptionTranslation(message.id,"Translation unavailable. "+error.message);
+  callMessage("Speech received, but translation failed. Check the connection and try again.");
+ }
+}
+function playTranslatedVoice(text,target){
+ if(!active||!("speechSynthesis" in window)||!("SpeechSynthesisUtterance" in window)){
+  if(active)callMessage("Text translation is ready, but speech playback is not supported here.");
+  return;
+ }
+ try{
+  speechSynthesis.cancel();
+  pauseRecognitionForTts();
+  const utterance=new SpeechSynthesisUtterance(text);
+  utterance.lang=target==="th"?"th-TH":"en-US";
+  utterance.rate=1;
+  utterance.onend=resumeRecognitionAfterTts;
+  utterance.onerror=resumeRecognitionAfterTts;
+  speechSynthesis.speak(utterance);
+  callMessage("Translated voice is playing on this device.");
+ }catch{
+  resumeRecognitionAfterTts();
+  callMessage("The browser could not play the translated voice.");
+ }
+}
 function startTranslation(){
  const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SpeechRecognition){callMessage("Live speech recognition is not supported in this browser.");return;}
- if(!dataConnection||!dataConnection.open){callMessage("Wait until the other person joins before starting translation.");return;}
+ if(!SpeechRecognition){callMessage("Speech recognition is not available in this browser. Try a supported Chrome or Safari version.");return;}
+ if(!dataConnection||!dataConnection.open){callMessage("Wait until the other person joins before starting the interpreter.");return;}
  if(active)return;
  active=true;
  document.getElementById("translationStart").disabled=true;
  document.getElementById("translationStop").disabled=false;
  recognition=new SpeechRecognition();
  recognition.lang=language==="en"?"en-US":"th-TH";
- recognition.continuous=true;recognition.interimResults=false;
+ recognition.continuous=true;recognition.interimResults=true;recognition.maxAlternatives=1;
  recognition.onresult=event=>{
+  let interim="";
   for(let i=event.resultIndex;i<event.results.length;i++){
-   if(event.results[i].isFinal){
-    const spoken=event.results[i][0].transcript.trim();
-    if(spoken&&dataConnection?.open){
-     dataConnection.send({type:"speech",text:spoken,from:language});
-    }
-   }
+   const result=event.results[i];
+   const phrase=(result[0]?.transcript||"").trim();
+   if(!phrase)continue;
+   if(result.isFinal){
+    if(isDuplicateFinal(phrase))continue;
+    const id=makeCaptionId();
+    addCaption(id,"You",language,phrase);
+    showLiveTranscript("");
+    if(dataConnection?.open)dataConnection.send({type:"speech",id,text:phrase,from:language});
+    else callMessage("Your speech was recognized, but the other person is disconnected.");
+   }else interim+=phrase+" ";
   }
+  if(interim)showLiveTranscript(interim.trim());
  };
- recognition.onerror=event=>{callMessage("Speech recognition: "+event.error);};
- recognition.onend=()=>{
-  if(active&&!ending){try{recognition.start();}catch{}}
+ recognition.onerror=event=>{
+  if(!["no-speech","aborted"].includes(event.error))callMessage("Speech recognition error: "+event.error+". Check microphone permission and network access.");
  };
- try{recognition.start();callMessage("Listening for your speech...");}
- catch{active=false;document.getElementById("translationStart").disabled=false;document.getElementById("translationStop").disabled=true;callMessage("Could not start speech recognition. Try again.");}
+ recognition.onend=()=>{if(active&&!ending&&!ttsSpeaking&&!recognitionPausedForTts)restartRecognition(500);};
+ try{recognition.start();callMessage("Interpreter is ON. Speak naturally.");}
+ catch{active=false;document.getElementById("translationStart").disabled=false;document.getElementById("translationStop").disabled=true;callMessage("Could not start speech recognition. Check microphone permission and try again.");}
 }
-
-async function translateIncoming(text,from){
- const source=from==="en"?"en":"th";
- const target=source==="en"?"th":"en";
- try{
-  const url="https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+source+"|"+target;
-  const response=await fetch(url);
-  if(!response.ok)throw new Error("Translation request failed");
-  const data=await response.json();
-  if(data.responseStatus!==200)throw new Error("Translation failed");
-  const translated=data.responseData.translatedText;
-  captions.textContent=(source==="en"?"English → Thai: ":"Thai → English: ")+translated+"\n\n"+captions.textContent;
-  if("speechSynthesis" in window&&"SpeechSynthesisUtterance" in window){
-   const speech=new SpeechSynthesisUtterance(translated);
-   speech.lang=target==="th"?"th-TH":"en-US";
-   speechSynthesis.speak(speech);
-  }
- }catch{
-  captions.textContent="Translation failed. Please try speaking again.";
- }
-}
-
 function stopTranslation(){
- active=false;
+ active=false;ttsSpeaking=false;recognitionPausedForTts=false;
+ if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
  if("speechSynthesis" in window)speechSynthesis.cancel();
+ showLiveTranscript("");
  document.getElementById("translationStart").disabled=false;
  document.getElementById("translationStop").disabled=true;
- callMessage("Translation stopped.");
+ callMessage("Interpreter is OFF. Incoming subtitles can still be translated, but translated voice will not play.");
 }
 
 function cleanupResources(){
- active=false;
+ active=false;ttsSpeaking=false;recognitionPausedForTts=false;
+ if(recognitionRestartTimer){clearTimeout(recognitionRestartTimer);recognitionRestartTimer=null;}
  if(recognition){recognition.onend=null;try{recognition.stop();}catch{}recognition=null;}
  if("speechSynthesis" in window)speechSynthesis.cancel();
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
