@@ -245,6 +245,7 @@ function setupData(conn){
   }
   if(message.type==="tb:interpreter-status"){
    remoteInterpreterReady=!!message.ready;
+   window.ThaiBridgeInterpreter?.receive(message);
    if(!remoteInterpreterReady)localPlaybackConfirmed=false;
    updateInterpreterAudioRouting();return;
   }
