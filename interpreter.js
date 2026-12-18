@@ -9,6 +9,7 @@
   const MT_MODEL = 'Xenova/m2m100_418M';
   const RUNTIME_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
   const MIN_MEMORY_GB = 8;
+  const MIN_FREE_STORAGE_BYTES = 1.2 * 1024 * 1024 * 1024;
   const SILENCE_MS = 850;
   const MAX_UTTERANCE_MS = 10000;
   const MIN_UTTERANCE_MS = 550;
@@ -216,6 +217,14 @@
       if (!options.stream || !options.stream.getAudioTracks().some(track => track.enabled)) {
         throw new Error('The microphone is not enabled.');
       }
+      if (navigator.storage && navigator.storage.estimate) {
+        const estimate = await navigator.storage.estimate();
+        const free = Number(estimate.quota || 0) - Number(estimate.usage || 0);
+        if (free > 0 && free < MIN_FREE_STORAGE_BYTES) {
+          throw new Error('Browser storage reports only ' + (free / (1024 * 1024)).toFixed(0) + ' MB free. Allow at least 1.2 GB for the local models and browser runtime, then rejoin.');
+        }
+      }
+      if (token !== generation) return;
       status('Checking installed English and Thai speech voices…');
       await loadVoices();
       if (token !== generation) return;
