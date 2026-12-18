@@ -329,6 +329,7 @@ function unlockCallAudio(){
 }
 
 async function createRoom(){
+ unlockCallAudio();
  const button=document.getElementById("createButton");
  button.disabled=true;
  try{
@@ -350,6 +351,7 @@ async function createRoom(){
 }
 
 async function joinRoom(){
+ unlockCallAudio();
  const button=document.getElementById("joinButton");
  button.disabled=true;
  try{
