@@ -274,7 +274,7 @@ function maybeStartInterpreter(){
  if(!window.ThaiBridgeInterpreter){setConnection("Connected · interpreter unavailable");callMessage("Interpreter engine could not be loaded.");return;}
  window.ThaiBridgeInterpreter.start({
   stream:localStream,
-  send:message=>{if(dataConnection?.open){try{dataConnection.send(message);}catch(error){callMessage("Interpreter message could not be sent: "+error.message);}}},
+  send:message=>{if(dataConnection?.open){try{dataConnection.send(message);return true;}catch(error){callMessage("Interpreter message could not be sent: "+error.message);}}return false;},
   onStatus:message=>{
    callMessage(message);
    connectionState.title=message;
