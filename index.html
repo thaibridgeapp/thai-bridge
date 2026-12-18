@@ -347,7 +347,10 @@ async function joinRoom(){
   if(entered.includes("?room=")){
    try{room=new URL(entered).searchParams.get("room")||"";}catch{room="";}
   }
-  if(!room){status("Please enter a valid invitation link or room ID.");return;}
+  if(!room||room.length>100||!/^[A-Za-z0-9_-]+$/.test(room)){
+   status("That invitation link or room ID is invalid. Please check it and try again.");
+   return;
+  }
   role="guest";language=detectPreferredLanguage();roomId=room;
   status("Requesting camera and microphone...");
   await getMedia();
