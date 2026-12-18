@@ -34,7 +34,8 @@
   let lastSentAt = 0;
   let inferenceQueue = Promise.resolve();
   let voices = [];
-  let pendingMessages = [];\n  let playbackId = 0;
+  let pendingMessages = [];
+  let playbackId = 0;
 
   function status(message) {
     if (typeof report === 'function') report(message);
