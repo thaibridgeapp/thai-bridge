@@ -163,12 +163,14 @@
     if (token !== generation) return;
 
     const { ParadeeTTS } = await import(MAKHAM_BASE + 'tts.js');
+    if (token !== generation) return;
     thaiTts = new ParadeeTTS();
     const [thaiModelUrl, thaiConfigUrl, thaiDictUrl] = await Promise.all([
       cachedObjectUrl(MAKHAM_BASE + 'paradee_thai_int8.onnx'),
       cachedObjectUrl(MAKHAM_BASE + 'config.json'),
       cachedObjectUrl(MAKHAM_BASE + 'dict.json')
     ]);
+    if (token !== generation) return;
     await thaiTts.init({
       modelPath: thaiModelUrl,
       configPath: thaiConfigUrl,
@@ -181,6 +183,7 @@
     });
     if (token !== generation) return;
     const thaiCheck = await thaiTts.synthesize('สวัสดีค่ะ');
+    if (token !== generation) return;
     if (!thaiCheck.blob || thaiCheck.blob.size < 44) {
       throw new Error('Thai TTS model loaded but did not generate a valid WAV file.');
     }
