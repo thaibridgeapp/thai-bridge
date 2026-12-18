@@ -45,7 +45,6 @@
   let pendingAudio = [];
   let audioQueue = [];
   let currentAudio = null;
-  let currentAudioUrl = null;
   let thaiModelObjectUrls = [];
 
   async function cachedObjectUrl(url) {
@@ -333,32 +332,37 @@
   function playNextAudio() {
     if (!running || speaking || remotePlayback || !audioQueue.length) return;
     const blob = audioQueue.shift();
-    const url = URL.createObjectURL(blob);
-    const player = new Audio(url);
     let finished = false;
-    currentAudio = player;
-    currentAudioUrl = url;
+    let sourceNode = null;
+    currentAudio = null;
     speaking = true;
     send('tb:playback', { active: true });
     const finish = () => {
       if (finished) return;
       finished = true;
       speaking = false;
-      if (currentAudio === player) currentAudio = null;
-      if (currentAudioUrl === url) currentAudioUrl = null;
-      URL.revokeObjectURL(url);
+      if (currentAudio === sourceNode) currentAudio = null;
+      try { if (sourceNode) sourceNode.disconnect(); } catch (_) {}
       send('tb:playback', { active: false });
       playNextAudio();
     };
-    player.onended = finish;
-    player.onerror = () => {
-      status('The receiving browser could not play the translated WAV audio.');
-      finish();
-    };
-    player.play().catch(error => {
-      status('Translated audio playback was blocked by the browser: ' + (error && error.message || error));
-      finish();
-    });
+    (async () => {
+      try {
+        if (!context || context.state === 'closed') throw new Error('The call audio context is not available.');
+        if (context.state === 'suspended') await context.resume();
+        const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+        if (!running) return finish();
+        sourceNode = context.createBufferSource();
+        sourceNode.buffer = buffer;
+        sourceNode.connect(context.destination);
+        sourceNode.onended = finish;
+        currentAudio = sourceNode;
+        sourceNode.start(0);
+      } catch (error) {
+        playbackError('The receiving browser could not decode or play translated speech: ' + (error && error.message || error));
+        finish();
+      }
+    })();
   }
 
   function receiveAudioMessage(message) {
@@ -539,7 +543,9 @@
       }
       status('Both translation directions passed local self-tests.');
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      context = new AudioContextClass();
+      context = window.__tbAudioContext && window.__tbAudioContext.state !== 'closed'
+        ? window.__tbAudioContext : new AudioContextClass();
+      window.__tbAudioContext = context;
       if (context.state === 'suspended') await context.resume();
       source = context.createMediaStreamSource(options.stream);
       processor = context.createScriptProcessor(4096, 1, 1);
@@ -592,14 +598,13 @@
     pendingAudio = [];
     audioQueue = [];
     audioTransfers.clear();
-    try { if (currentAudio) { currentAudio.pause(); currentAudio.src = ''; } } catch (_) {}
-    if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
+    try { if (currentAudio) { currentAudio.onended = null; currentAudio.stop(); currentAudio.disconnect(); } } catch (_) {}
     currentAudio = null;
-    currentAudioUrl = null;
     try { if (processor) { processor.disconnect(); processor.onaudioprocess = null; } } catch (_) {}
     try { if (source) source.disconnect(); } catch (_) {}
     try { if (muteGain) muteGain.disconnect(); } catch (_) {}
     try { if (context && context.state !== 'closed') context.close(); } catch (_) {}
+    if (window.__tbAudioContext === context) window.__tbAudioContext = null;
     try { if (englishTts) englishTts.destroy(); } catch (_) {}
     try { if (thaiTts && thaiTts.session && thaiTts.session.release) thaiTts.session.release(); } catch (_) {}
     thaiModelObjectUrls.forEach(url => URL.revokeObjectURL(url));
