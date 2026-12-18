@@ -405,6 +405,17 @@
     });
   }
 
+  function flushUtterance() {
+    if (!utteranceParts.length) return;
+    const merged = new Float32Array(utteranceSamples);
+    let offset = 0;
+    for (const part of utteranceParts) { merged.set(part, offset); offset += part.length; }
+    utteranceParts = [];
+    utteranceSamples = 0;
+    silenceSamples = 0;
+    enqueueUtterance(merged);
+  }
+
   function onAudio(event) {
     if (!running || speaking || remotePlayback || !event.inputBuffer.numberOfChannels) return;
     const input = event.inputBuffer.getChannelData(0);
@@ -421,20 +432,13 @@
       utteranceParts.push(new Float32Array(input));
       utteranceSamples += input.length;
       silenceSamples = 0;
+      if (utteranceSamples / context.sampleRate * 1000 >= MAX_UTTERANCE_MS) flushUtterance();
     } else if (utteranceParts.length) {
       utteranceParts.push(new Float32Array(input));
       utteranceSamples += input.length;
       silenceSamples += input.length;
       if (silenceSamples / context.sampleRate * 1000 >= SILENCE_MS ||
-          utteranceSamples / context.sampleRate * 1000 >= MAX_UTTERANCE_MS) {
-        const merged = new Float32Array(utteranceSamples);
-        let offset = 0;
-        for (const part of utteranceParts) { merged.set(part, offset); offset += part.length; }
-        utteranceParts = [];
-        utteranceSamples = 0;
-        silenceSamples = 0;
-        enqueueUtterance(merged);
-      }
+          utteranceSamples / context.sampleRate * 1000 >= MAX_UTTERANCE_MS) flushUtterance();
     }
   }
 
