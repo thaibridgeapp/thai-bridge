@@ -278,7 +278,7 @@ function maybeStartInterpreter(){
   onStatus:message=>{
    callMessage(message);
    connectionState.title=message;
-   if(message==="Interpreter ready. Speak naturally in English or Thai.")setConnection("Connected · interpreter ready");
+   if(message.startsWith("Interpreter ready."))setConnection("Connected · interpreter ready");
    else if(message.startsWith("Interpreter unavailable:"))setConnection("Interpreter unavailable");
    else if(message.startsWith("Interpreter processing error:"))setConnection("Interpreter error");
    else setConnection("Connected · AI loading");
