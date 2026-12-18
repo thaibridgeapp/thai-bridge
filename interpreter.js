@@ -11,9 +11,9 @@
   const MAKHAM_BASE = 'https://cdn.jsdelivr.net/gh/wannaphong/MakHamTTS@237958fb966f46caecd1de423a366be6903e60eb/webdemo/';
   const ORT_SCRIPT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
   const PIPER_MODULE = 'https://esm.sh/piper-tts-web@1.1.2';
-  const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-  const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
-  const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/1162a9173d0ce503555aed757976b7a9912eae4c/';
+  const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/onnx/';
+  const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/piper/';
+  const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
   const ENGLISH_VOICE = 'en_US-ljspeech-medium';
   const MIN_MEMORY_GB = 8;
   const MIN_FREE_STORAGE_BYTES = 1.5 * 1024 * 1024 * 1024;
@@ -188,7 +188,7 @@
       throw new Error('Thai TTS model loaded but did not generate a valid WAV file.');
     }
 
-    status('Loading English Piper TTS runtime and public-domain voice…');
+    status('Loading Piper browser runtime, ONNX WASM files and eSpeak phonemizer…');
     const piper = await import(PIPER_MODULE);
     if (token !== generation) return;
     englishTts = new piper.PiperWebEngine({
@@ -202,6 +202,7 @@
       }),
       voiceProvider: new piper.HuggingFaceVoiceProvider({ provider: new BrowserCacheFetchProvider(), baseUrl: PIPER_VOICE_BASE })
     });
+    status('Downloading the 63.5 MB English LJSpeech voice and its configuration…');
     const englishCheck = await englishTts.generate('Hello. This is a voice test.', ENGLISH_VOICE, 0);
     if (!englishCheck || !englishCheck.file || englishCheck.file.size < 44) {
       throw new Error('English Piper loaded but did not generate a valid WAV file.');
