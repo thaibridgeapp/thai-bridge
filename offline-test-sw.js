@@ -1,4 +1,4 @@
-const CACHE='thai-bridge-offline-lab-v2';
+const CACHE='thai-bridge-offline-lab-v3';
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(['./offline-test.html','./offline-test-sw.js']))));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const key of await caches.keys())if(key.startsWith('thai-bridge-offline-lab-')&&key!==CACHE)await caches.delete(key);await self.clients.claim();})()));
 self.addEventListener('fetch',e=>{
