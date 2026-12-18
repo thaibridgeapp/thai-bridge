@@ -12,6 +12,7 @@ on:
 jobs:
   syntax-and-integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +32,12 @@ jobs:
           Path("/tmp/thai-bridge-index.js").write_text("\n".join(scripts), encoding="utf-8")
           PY
           node --check /tmp/thai-bridge-index.js
+      - name: Install Playwright Chromium for actual voice tests
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Generate and decode actual English and Thai speech in Chromium
+        run: node tests/browser-tts-smoke.mjs
       - name: Check required interpreter integration points
         run: |
           grep -q 'ThaiBridgeInterpreter.start' index.html
