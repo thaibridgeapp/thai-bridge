@@ -287,16 +287,47 @@ await page.route('**/tts-smoke-test.html', route => route.fulfill({
         await context.close();
       }
     }
-    const englishAsr = await withTimeout(asr(await wavTo16k(english), { sampling_rate: 16000, task: 'transcribe' }), 120000, 'English Whisper recognition');
+    async function detectWhisperLanguage(audioSamples) {
+      const features = await asr.processor(audioSamples);
+      const generationConfig = asr.model.generation_config;
+      const decoderInputIds = new transformers.Tensor(
+        'int64',
+        BigInt64Array.from([BigInt(generationConfig.decoder_start_token_id)]),
+        [1, 1]
+      );
+      const output = await asr.model.forward({
+        input_features: features.input_features,
+        decoder_input_ids: decoderInputIds
+      });
+      const logits = output.logits[0][0].to('float32').data;
+      let bestScore = -Infinity;
+      let bestLanguage = null;
+      for (const [token, tokenId] of Object.entries(generationConfig.lang_to_id || {})) {
+        const score = logits[Number(tokenId)];
+        if (score > bestScore) {
+          bestScore = score;
+          bestLanguage = token.slice(2, -2);
+        }
+      }
+      return bestLanguage;
+    }
+    const englishSamples = await wavTo16k(english);
+    const thaiSamples = await wavTo16k(thai.blob);
+    const detectedEnglish = await withTimeout(detectWhisperLanguage(englishSamples), 120000, 'English Whisper language detection');
+    const detectedThai = await withTimeout(detectWhisperLanguage(thaiSamples), 120000, 'Thai Whisper language detection');
+    say('Whisper acoustic language detection: English=' + detectedEnglish + ', Thai=' + detectedThai);
+    assert(detectedEnglish === 'en' && detectedThai === 'th',
+      'Whisper detected English and Thai from audio without manual language selection');
+    const englishAsr = await withTimeout(asr(englishSamples, {
+      sampling_rate: 16000, task: 'transcribe', language: 'english'
+    }), 120000, 'English Whisper recognition');
     assert(!!String(englishAsr.text || '').trim() && !/[\u0E00-\u0E7F]/.test(String(englishAsr.text || '')),
       'Whisper recognized generated English speech as English');
-    const thaiSamples = await wavTo16k(thai.blob);
-    const thaiAutoAsr = await withTimeout(asr(thaiSamples, { sampling_rate: 16000, task: 'transcribe' }), 120000, 'Automatic Thai Whisper recognition');
-    say('Whisper automatic Thai result: ' + JSON.stringify(thaiAutoAsr));
-    const thaiAsr = await withTimeout(asr(thaiSamples, { sampling_rate: 16000, task: 'transcribe', language: 'thai' }), 120000, 'Forced Thai Whisper recognition');
-    say('Whisper forced Thai result: ' + JSON.stringify(thaiAsr));
+    const thaiAsr = await withTimeout(asr(thaiSamples, {
+      sampling_rate: 16000, task: 'transcribe', language: 'thai'
+    }), 120000, 'Thai Whisper recognition');
     assert(/[\u0E00-\u0E7F]/.test(String(thaiAsr.text || '')),
-      'Whisper transcribed Thai speech when the language was identified as Thai');
+      'Whisper recognized generated Thai speech as Thai');
 
     say('M2M100: loading the actual bidirectional translation model');
     let translationProgress = -10;
