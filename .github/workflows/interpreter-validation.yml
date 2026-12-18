@@ -68,5 +68,5 @@ jobs:
           grep -q 'new AudioContextClass' interpreter.js
           grep -q 'piper-tts-worker.js' interpreter.js
           grep -q 'PiperWebEngine' piper-tts-worker.js
-          grep -q 'piper_phonemize.data' piper-tts-worker.js
-          grep -q 'piper_phonemize.wasm' piper-tts-worker.js
+          grep -q 'PIPER_WASM_BASE' piper-tts-worker.js
+          grep -q 'PhonemizeWebRuntime' piper-tts-worker.js
