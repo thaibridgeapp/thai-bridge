@@ -1,0 +1,40 @@
+name: Thai Bridge interpreter validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'interpreter.js'
+      - '.github/workflows/interpreter-validation.yml'
+  workflow_dispatch:
+
+jobs:
+  syntax-and-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check interpreter JavaScript syntax
+        run: node --check interpreter.js
+      - name: Extract and check application JavaScript
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r'<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', html, re.I | re.S)
+          if not scripts:
+              raise SystemExit("No inline application script found")
+          Path("/tmp/thai-bridge-index.js").write_text("\n".join(scripts), encoding="utf-8")
+          PY
+          node --check /tmp/thai-bridge-index.js
+      - name: Check required interpreter integration points
+        run: |
+          grep -q 'ThaiBridgeInterpreter.start' index.html
+          grep -q 'tb:translated-text' index.html
+          grep -q 'Xenova/whisper-tiny' interpreter.js
+          grep -q 'Xenova/m2m100_418M' interpreter.js
+          grep -q 'speechSynthesis.speak' interpreter.js
