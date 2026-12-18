@@ -445,7 +445,7 @@
       if (!running || token !== generation || !asr || !translate) return;
       status('Recognizing speech locally…');
       const audio = resample(samples, sampleRate, 16000);
-      const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe' });
+      const result = await asr(audio, { sampling_rate: 16000, task: 'transcribe', return_language: true });
       if (!running || token !== generation) return;
       const text = String(result && result.text || '').trim().replace(/\s+/g, ' ');
       if (!text || text.length < 2) return;
@@ -454,7 +454,9 @@
       if (normalized === lastSentText && now - lastSentAt < 9000) return;
       lastSentText = normalized;
       lastSentAt = now;
-      const sourceLang = detectLanguage(text);
+      const detectedLanguage = String(result && result.chunks && result.chunks[0] && result.chunks[0].language || '').toLowerCase();
+      const sourceLang = ['thai', 'th'].includes(detectedLanguage) ? 'th' :
+        ['english', 'en'].includes(detectedLanguage) ? 'en' : detectLanguage(text);
       const targetLang = sourceLang === 'en' ? 'th' : 'en';
       status('Translating ' + (sourceLang === 'en' ? 'English to Thai' : 'Thai to English') + ' locally…');
       const resultTranslation = await translate(text, {
