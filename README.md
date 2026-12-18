@@ -5,7 +5,7 @@ PeerJS video calling with an experimental, fully local English and Thai voice in
 ## Interpreter design
 
 - Each participant's microphone is processed on their own device.
-- Whisper Tiny recognizes English or Thai locally.
+- Whisper Base recognizes English or Thai locally.
 - M2M100 translates locally in both directions.
 - Thai speech is generated with MakHamTTS Paradee INT8 ONNX.
 - English speech is generated with Piper TTS using the public-domain LJSpeech medium voice. Piper runs in a dedicated browser Web Worker using @realtimex/piper-tts-web 1.1.1 (MIT). It uses ONNX Runtime Web 1.22.0, the published @diffusionstudio/piper-wasm eSpeak NG WASM/data assets, and stores the downloaded voice model in browser OPFS where supported.
@@ -18,7 +18,7 @@ No paid inference API, API key, subscription or usage-credit service is used. Pu
 
 | Component | Model/runtime | License |
 |---|---|---|
-| Speech recognition | Xenova Whisper Tiny | Apache-2.0 |
+| Speech recognition | Xenova Whisper Base | Apache-2.0 |
 | Translation | M2M100 418M, Transformers.js ONNX | MIT model family, Apache-2.0 runtime |
 | Thai speech | PyThaiNLP MakHamTTS Paradee INT8 | Apache-2.0 model; dataset attribution under CC-BY-4.0 |
 | English speech | Piper en_US-ljspeech-medium | Public-domain voice data; MIT Piper runtime; eSpeak NG phonemizer GPL-3.0-or-later |
@@ -34,7 +34,7 @@ The models are downloaded on first use and cached where browser storage permits.
 
 ## Verification
 
-On a compatible device, startup self-tests load both voice engines, synthesize short English and Thai samples, run Whisper against those generated samples, and test both translation directions. GitHub Actions launches Chromium and downloads the actual English and Thai TTS, Whisper Tiny and M2M100 q8 models. It generates both voices, recognizes the generated English and Thai speech, tests both translation directions, sends both WAV files in opposite directions over two real PeerJS data connections, rebuilds them and tests Web Audio playback. These are model and transport smoke tests using generated speech, not a substitute for testing natural human microphone speech. Live video calls, actual microphone speech on two devices and mobile browser compatibility still require real browser/device tests.
+On a compatible device, startup self-tests load both voice engines, synthesize short English and Thai samples, run Whisper against those generated samples, and test both translation directions. GitHub Actions launches Chromium and downloads the actual English and Thai TTS, Whisper Base and M2M100 q8 models. It generates both voices, recognizes the generated English and Thai speech, tests both translation directions, sends both WAV files in opposite directions over two real PeerJS data connections, rebuilds them and tests Web Audio playback. These are model and transport smoke tests using generated speech, not a substitute for testing natural human microphone speech. Live video calls, actual microphone speech on two devices and mobile browser compatibility still require real browser/device tests.
 
 ## Attribution
 
