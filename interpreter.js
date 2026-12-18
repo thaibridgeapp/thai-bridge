@@ -16,6 +16,7 @@
 
   let running = false;
   let starting = false;
+  let generation = 0;
   let asr = null;
   let translate = null;
   let context = null;
@@ -50,7 +51,7 @@
     if (memory && memory < MIN_MEMORY_GB) {
       return { ok: false, reason: 'This device reports ' + memory + ' GB of memory. The current bidirectional offline translation model needs a device with at least 8 GB reported memory. Video calling remains available.' };
     }
-    if (!window.WebAssembly || !window.MediaRecorder && !window.AudioContext && !window.webkitAudioContext) {
+    if (!window.WebAssembly || !(window.AudioContext || window.webkitAudioContext)) {
       return { ok: false, reason: 'This browser is missing required local AI runtime or audio features.' };
     }
     return { ok: true };
@@ -198,6 +199,7 @@
   async function start(options) {
     if (running || starting) return;
     starting = true;
+    const token = ++generation;
     sendMessage = options.send;
     report = options.onStatus;
     try {
@@ -208,6 +210,7 @@
       }
       status('Checking installed English and Thai speech voices…');
       await loadVoices();
+      if (token !== generation) return;
       status('Loading local speech recognition model (Whisper Tiny)…');
       const transformers = await import(RUNTIME_URL);
       transformers.env.allowLocalModels = false;
@@ -221,6 +224,7 @@
           }
         }
       });
+      if (token !== generation) return;
       status('Loading local bidirectional translation model. This download is large and may take several minutes…');
       translate = await transformers.pipeline('translation', MT_MODEL, {
         dtype: 'q8',
@@ -230,6 +234,7 @@
           }
         }
       });
+      if (token !== generation) return;
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       context = new AudioContextClass();
       if (context.state === 'suspended') await context.resume();
@@ -261,6 +266,7 @@
   }
 
   function stop() {
+    generation++;
     running = false;
     starting = false;
     speaking = false;
