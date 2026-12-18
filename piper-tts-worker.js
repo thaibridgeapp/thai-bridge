@@ -1,46 +1,45 @@
-/* Thai Bridge English TTS worker.
- * Uses the maintained RealTimeX Piper browser API and official Piper voice files.
- * Model inference and phonemization stay off the main UI thread.
+/* Thai Bridge Piper TTS worker.
+ * The browser-compatible Piper engine and ONNX inference run off the UI thread.
  */
 'use strict';
 
 const PIPER_MODULE = 'https://esm.sh/@realtimex/piper-tts-web@1.1.1';
-const ONNX_WASM_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/';
-const PHONEMIZER_BASE = 'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/';
-const VOICE_ID = 'en_US-ljspeech-medium';
+const ENGLISH_VOICE = 'en_US-ljspeech-medium';
 
 let session = null;
 let initPromise = null;
 
 function postStatus(message) {
-  self.postMessage({ type: 'status', message: String(message) });
+  self.postMessage({ type: 'status', message });
 }
 
 async function initialize() {
-  if (session) return session;
+  if (session && session.ready) return session;
   if (initPromise) return initPromise;
   initPromise = (async () => {
-    postStatus('Loading the maintained Piper browser runtime…');
+    postStatus('Loading the Piper browser TTS runtime in a Web Worker…');
+    try { Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, value: 1 }); } catch (_) {}
     const piper = await import(PIPER_MODULE);
-    postStatus('Loading Piper phonemizer and ONNX runtime files…');
-    session = await piper.TtsSession.create({
-      voiceId: VOICE_ID,
-      wasmPaths: {
-        onnxWasm: ONNX_WASM_BASE,
-        piperData: PHONEMIZER_BASE + 'piper_phonemize.data',
-        piperWasm: PHONEMIZER_BASE + 'piper_phonemize.wasm'
-      },
+    if (typeof piper.TtsSession !== 'function') {
+      throw new Error('The Piper TTS package did not expose its TtsSession browser runtime.');
+    }
+    session = new piper.TtsSession({
+      voiceId: ENGLISH_VOICE,
       allowLocalModels: true,
       fallbackStrategy: 'cdn',
       progress: progress => {
-        if (progress && progress.total) {
-          postStatus('Downloading English voice: ' +
-            Math.round(progress.loaded / progress.total * 100) + '%');
+        if (progress && progress.total > 0) {
+          postStatus('Downloading Piper English voice: ' +
+            Math.round(progress.loaded * 100 / progress.total) + '%');
         }
       },
-      logger: postStatus
+      logger: message => postStatus('Piper: ' + message)
     });
-    postStatus('Piper English voice model loaded.');
+    if (session.waitReady && typeof session.waitReady.then === 'function') {
+      await session.waitReady;
+    }
+    if (!session.ready) throw new Error('Piper TTS session did not become ready.');
+    postStatus('Piper English voice model and ONNX runtime are ready.');
     return session;
   })();
   try {
@@ -59,31 +58,24 @@ self.onmessage = async event => {
       await initialize();
       self.postMessage({ type: 'ready' });
     } catch (error) {
-      self.postMessage({
-        type: 'init-error',
-        error: error && error.stack || error && error.message || String(error)
-      });
+      self.postMessage({ type: 'init-error', error: error && error.message || String(error) });
     }
     return;
   }
   if (message.type === 'generate') {
     try {
-      const active = await initialize();
+      const activeSession = await initialize();
       if (typeof message.text !== 'string' || !message.text.trim()) {
         throw new Error('No English text was provided to Piper.');
       }
-      postStatus('Generating English speech locally…');
-      const file = await active.predict(message.text);
+      postStatus('Generating English speech in the Piper Web Worker…');
+      const file = await activeSession.predict(message.text);
       if (!(file instanceof Blob) || file.size < 44) {
         throw new Error('Piper did not return a valid WAV file.');
       }
       self.postMessage({ type: 'generated', id: message.id, file });
     } catch (error) {
-      self.postMessage({
-        type: 'request-error',
-        id: message.id,
-        error: error && error.stack || error && error.message || String(error)
-      });
+      self.postMessage({ type: 'request-error', id: message.id, error: error && error.message || String(error) });
     }
     return;
   }
