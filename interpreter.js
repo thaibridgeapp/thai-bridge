@@ -27,6 +27,7 @@
   let translate = null;
   let thaiTts = null;
   let englishTts = null;
+  let piperWorker = null;
   let context = null;
   let processor = null;
   let source = null;
@@ -124,6 +125,7 @@
   function createPiperWorker(token) {
     return new Promise((resolve, reject) => {
       const worker = new Worker('./piper-tts-worker.js', { type: 'module' });
+      piperWorker = worker;
       const pending = new Map();
       let requestId = 0;
       let settled = false;
@@ -140,11 +142,21 @@
           pending.clear();
           try { worker.postMessage({ type: 'dispose' }); } catch (_) {}
           worker.terminate();
+          if (piperWorker === worker) piperWorker = null;
         }
       };
+      const initTimer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          client.destroy();
+          reject(new Error('Piper Web Worker did not finish initializing within 3 minutes.'));
+        }
+      }, 180000);
       worker.onmessage = event => {
         const message = event.data || {};
         if (token !== generation) {
+          clearTimeout(initTimer);
+          if (!settled) { settled = true; reject(new Error('Call ended while Piper was loading.')); }
           client.destroy();
           return;
         }
@@ -153,11 +165,13 @@
           return;
         }
         if (message.type === 'ready') {
+          clearTimeout(initTimer);
           settled = true;
           resolve(client);
           return;
         }
         if (message.type === 'init-error') {
+          clearTimeout(initTimer);
           settled = true;
           client.destroy();
           reject(new Error('Piper worker initialization failed: ' + message.error));
@@ -170,6 +184,7 @@
         else if (message.type === 'request-error') item.reject(new Error(message.error || 'Piper speech generation failed.'));
       };
       worker.onerror = event => {
+        clearTimeout(initTimer);
         const error = new Error(event.message || 'Piper Web Worker crashed.');
         for (const item of pending.values()) item.reject(error);
         pending.clear();
@@ -606,6 +621,7 @@
     try { if (context && context.state !== 'closed') context.close(); } catch (_) {}
     if (window.__tbAudioContext === context) window.__tbAudioContext = null;
     try { if (englishTts) englishTts.destroy(); } catch (_) {}
+    if (piperWorker) { try { piperWorker.terminate(); } catch (_) {} piperWorker = null; }
     try { if (thaiTts && thaiTts.session && thaiTts.session.release) thaiTts.session.release(); } catch (_) {}
     thaiModelObjectUrls.forEach(url => URL.revokeObjectURL(url));
     thaiModelObjectUrls = [];
