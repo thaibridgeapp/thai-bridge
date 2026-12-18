@@ -451,6 +451,7 @@ function toggleMirror(){mirrorEnabled=!mirrorEnabled;updateCameraTools();}
 function cleanupResources(){
  remoteStreamReady=false;window.__tbInterpreterStarted=false;localInterpreterReady=false;remoteInterpreterReady=false;updateInterpreterAudioRouting();
  try{window.ThaiBridgeInterpreter?.stop();}catch(error){callMessage("Interpreter cleanup warning: "+error.message);}
+ try{if(window.__tbAudioContext&&window.__tbAudioContext.state!=="closed")window.__tbAudioContext.close();}catch{}window.__tbAudioContext=null;
  if(dataReconnectTimer){clearTimeout(dataReconnectTimer);dataReconnectTimer=null;}
  if(mediaCall){const call=mediaCall;mediaCall=null;try{call.close();}catch{}}
  if(dataConnection){const conn=dataConnection;dataConnection=null;try{conn.close();}catch{}}
