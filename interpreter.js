@@ -10,10 +10,6 @@
   const TRANSFORMERS_URL = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2';
   const MAKHAM_BASE = 'https://cdn.jsdelivr.net/gh/wannaphong/MakHamTTS@237958fb966f46caecd1de423a366be6903e60eb/webdemo/';
   const ORT_SCRIPT = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js';
-  const PIPER_MODULE = 'https://esm.sh/piper-tts-web@1.1.2';
-  const PIPER_ONNX_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/onnx/';
-  const PIPER_WASM_BASE = 'https://cdn.jsdelivr.net/npm/piper-tts-web@1.1.2/dist/piper/';
-  const PIPER_VOICE_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main/';
   const ENGLISH_VOICE = 'en_US-ljspeech-medium';
   const MIN_MEMORY_GB = 8;
   const MIN_FREE_STORAGE_BYTES = 1.5 * 1024 * 1024 * 1024;
@@ -71,38 +67,6 @@
     return objectUrl;
   }
 
-  class BrowserCacheFetchProvider {
-    constructor() { this.objectUrls = []; this.results = new Map(); }
-    async fetch(url) {
-      if (this.results.has(url)) return this.results.get(url);
-      let response;
-      if ('caches' in window) {
-        const cache = await caches.open(MODEL_CACHE_NAME);
-        response = await cache.match(url);
-        if (!response) {
-          response = await fetch(url);
-          if (!response.ok) throw new Error('Voice download failed: ' + response.status + ' ' + url);
-          try { await cache.put(url, response.clone()); } catch (_) {}
-        }
-      } else {
-        response = await fetch(url);
-        if (!response.ok) throw new Error('Voice download failed: ' + response.status + ' ' + url);
-      }
-      let result;
-      if (url.endsWith('.json')) result = await response.json();
-      else {
-        result = URL.createObjectURL(await response.blob());
-        this.objectUrls.push(result);
-      }
-      this.results.set(url, result);
-      return result;
-    }
-    destroy() {
-      this.objectUrls.forEach(url => URL.revokeObjectURL(url));
-      this.objectUrls = [];
-      this.results.clear();
-    }
-  }
 
   function status(message) {
     if (typeof report === 'function') report(message);
@@ -157,6 +121,66 @@
     return false;
   }
 
+
+  function createPiperWorker(token) {
+    return new Promise((resolve, reject) => {
+      const worker = new Worker('./piper-tts-worker.js', { type: 'module' });
+      const pending = new Map();
+      let requestId = 0;
+      let settled = false;
+      const client = {
+        generate(text, voice, speaker) {
+          return new Promise((res, rej) => {
+            const id = ++requestId;
+            pending.set(id, { resolve: res, reject: rej });
+            worker.postMessage({ type: 'generate', id, text, voice, speaker });
+          });
+        },
+        destroy() {
+          for (const item of pending.values()) item.reject(new Error('Piper worker stopped.'));
+          pending.clear();
+          try { worker.postMessage({ type: 'dispose' }); } catch (_) {}
+          worker.terminate();
+        }
+      };
+      worker.onmessage = event => {
+        const message = event.data || {};
+        if (token !== generation) {
+          client.destroy();
+          return;
+        }
+        if (message.type === 'status') {
+          status(message.message || 'Piper voice engine is working…');
+          return;
+        }
+        if (message.type === 'ready') {
+          settled = true;
+          resolve(client);
+          return;
+        }
+        if (message.type === 'init-error') {
+          settled = true;
+          client.destroy();
+          reject(new Error('Piper worker initialization failed: ' + message.error));
+          return;
+        }
+        const item = pending.get(message.id);
+        if (!item) return;
+        pending.delete(message.id);
+        if (message.type === 'generated') item.resolve({ file: message.file, duration: message.duration });
+        else if (message.type === 'request-error') item.reject(new Error(message.error || 'Piper speech generation failed.'));
+      };
+      worker.onerror = event => {
+        const error = new Error(event.message || 'Piper Web Worker crashed.');
+        for (const item of pending.values()) item.reject(error);
+        pending.clear();
+        if (!settled) reject(error);
+        client.destroy();
+      };
+      worker.postMessage({ type: 'init' });
+    });
+  }
+
   async function initializeTts(token) {
     status('Loading Thai TTS runtime and 8.46 MB Apache-2.0 voice model…');
     await loadScript(ORT_SCRIPT);
@@ -188,24 +212,13 @@
       throw new Error('Thai TTS model loaded but did not generate a valid WAV file.');
     }
 
-    status('Loading Piper browser runtime, ONNX WASM files and eSpeak phonemizer…');
-    const piper = await import(PIPER_MODULE);
+    status('Starting Piper runtime and eSpeak phonemizer in a separate Web Worker…');
+    englishTts = await createPiperWorker(token);
     if (token !== generation) return;
-    englishTts = new piper.PiperWebEngine({
-      onnxRuntime: new piper.OnnxWebRuntime({
-        basePath: PIPER_ONNX_BASE,
-        numThreads: 1
-      }),
-      phonemizeRuntime: new piper.PhonemizeWebRuntime({
-        basePath: PIPER_WASM_BASE,
-        provider: new BrowserCacheFetchProvider()
-      }),
-      voiceProvider: new piper.HuggingFaceVoiceProvider({ provider: new BrowserCacheFetchProvider(), baseUrl: PIPER_VOICE_BASE })
-    });
     status('Downloading the 63.5 MB English LJSpeech voice and its configuration…');
     const englishCheck = await englishTts.generate('Hello. This is a voice test.', ENGLISH_VOICE, 0);
     if (!englishCheck || !englishCheck.file || englishCheck.file.size < 44) {
-      throw new Error('English Piper loaded but did not generate a valid WAV file.');
+      throw new Error('English Piper worker loaded but did not generate a valid WAV file.');
     }
     if (token !== generation) return;
     status('Thai and English local voice generation tests passed.');
