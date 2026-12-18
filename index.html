@@ -176,7 +176,7 @@ let micEnabled=true, cameraEnabled=true;
 let outgoingStream=null, mirrorEnabled=true;
 let recognitionPausedForTts=false, ttsSpeaking=false, recognitionRestartTimer=null, dataReconnectTimer=null;
 let captionSequence=0, recentFinals=new Map(), captionEntries=new Map(), captionHistory=new Map(), processedSpeechIds=new Set();
-let translationQueue=Promise.resolve();
+let translationQueue=Promise.resolve(), translationCooldownUntil=0;
 const setupView=document.getElementById("setupView");
 const callView=document.getElementById("callView");
 const statusText=document.getElementById("status");
@@ -475,14 +475,37 @@ function resumeRecognitionAfterTts(){
  restartRecognition(650);
 }
 async function requestTranslation(text,from){
+ if(Date.now()<translationCooldownUntil)throw new Error("MyMemory is cooling down after a quota or rate limit response.");
  const source=from==="en"?"en":"th";
  const target=source==="en"?"th":"en";
  const url="https://api.mymemory.translated.net/get?q="+encodeURIComponent(text)+"&langpair="+source+"|"+target;
- const response=await fetch(url);
- if(!response.ok)throw new Error("Translation service returned HTTP "+response.status);
- const data=await response.json();
- if(Number(data.responseStatus)!==200||!data.responseData?.translatedText)throw new Error("Translation service could not translate this sentence.");
- return data.responseData.translatedText;
+ let lastError;
+ for(let attempt=0;attempt<2;attempt++){
+  try{
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),10000);
+   let response;
+   try{response=await fetch(url,{signal:controller.signal});}finally{clearTimeout(timeout);}
+   if(response.status===429||response.status===456){
+    translationCooldownUntil=Date.now()+15*60*1000;
+    throw new Error("MyMemory quota or rate limit reached. Provider paused for 15 minutes.");
+   }
+   if(!response.ok)throw new Error("Translation service returned HTTP "+response.status);
+   const data=await response.json();
+   if(Number(data.responseStatus)!==200||!data.responseData?.translatedText){
+    const detail=String(data.responseDetails||"");
+    if(/quota|limit|too many/i.test(detail))translationCooldownUntil=Date.now()+15*60*1000;
+    throw new Error(detail||"Translation service could not translate this sentence.");
+   }
+   const translated=String(data.responseData.translatedText).trim();
+   if(!translated)throw new Error("Translation provider returned an empty result.");
+   return translated;
+  }catch(error){
+   lastError=error.name==="AbortError"?new Error("Translation request timed out."):error;
+   if(attempt===0&&Date.now()>=translationCooldownUntil)await new Promise(resolve=>setTimeout(resolve,600));
+  }
+ }
+ throw lastError||new Error("Translation unavailable.");
 }
 async function handleIncomingSpeech(message){
  if(processedSpeechIds.has(message.id))return;
@@ -538,7 +561,12 @@ function startTranslation(){
    if(result.isFinal){
     if(isDuplicateFinal(phrase))continue;
     const detected=detectTranscriptLanguage(phrase,language);
+    const languageChanged=detected!==language;
     language=detected;
+    if(languageChanged&&recognition){
+     recognition.lang=language==="th"?"th-TH":"en-US";
+     try{recognition.stop();}catch{}
+    }
     const id=makeCaptionId();
     addCaption(id,"You",detected,phrase);
     showLiveTranscript("");
